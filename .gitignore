@@ -22,6 +22,9 @@ node_modules/
 *.p12
 *.pfx
 *.dpapi
+service-env.json
+service-env.new
+db-password
 *.local.json*
 /config/agent.json*
 /config/futu.json*

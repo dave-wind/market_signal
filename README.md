@@ -2,7 +2,7 @@
 
 **[农业与极端气候](http://127.0.0.1:8767/history?mode=briefings)**　对照五州天气展望、干旱面积、作物周报、供需月报和农业市场。选择“用这版资料复核”即可带着同一份冻结证据进入联合研判。[查看数据范围与验证规则](docs/SECTOR_BRIEFINGS.md#农业与极端气候)
 
-**从 GitHub 克隆后**　仓库只包含代码、测试、文档与通用配置。请通过私有渠道恢复 `data/`、MySQL 及本机配置。依赖冻结演示行情的测试需要 `data/snapshots/2026-11-06/longbridge_snapshot.json`，部分历史研究链接也需要本地数据。迁移步骤见 [Mac mini 移植手册](docs/MAC_MINI_MIGRATION.md)。
+**从 GitHub 克隆后**　按[配置与密钥清单](docs/MAC_MINI_MIGRATION.md#config-checklist)私下携带 `config/agent.json` 和 `config/futu.json`。飞书在 Mac 重新配置，长桥和 Codex 在新机登录。另按 [Mac mini 移植手册](docs/MAC_MINI_MIGRATION.md)恢复 MySQL 和 `data/`。依赖冻结演示行情的测试需要 `data/snapshots/2026-11-06/longbridge_snapshot.json`，部分历史研究链接也需要本地数据。
 
 **[研究复核 4.1](http://127.0.0.1:8767/history?mode=research)**　查看行业实验的全部 120 个信号日、反证回看、宏观接收延迟、同财季盈利预期、配对实验的中性选择及波动率预警。在研究问题里选择“观点复核与结构化反证”，用原评级版本和代码预览证据。正式评级继续沿用原模型。详见[核验方法与接口](docs/RESEARCH_41.md)。
 

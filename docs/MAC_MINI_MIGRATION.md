@@ -7,7 +7,39 @@
 > **给 Mac 上接手的 Codex**  
 > 先读本手册、根目录 AGENTS.md 和 README.md。识别当前处于准备、离线恢复、上线还是回退阶段。先检查现有目录和数据库，不覆盖任何已经存在的目标。用户亲自转移私有文件、完成本机登录和输入凭据。可以在 Mac 先完成环境检查，缺最终包时明确列出缺项。拿到最终包后依次核对完整性、空库恢复、原始数据指纹、归档、行情和服务。Windows 停写确认前不启动第二套采集或任务执行器。任何输出只报告状态和脱敏统计。不得读出密钥、发送消息、操作券商账户或补造历史时点。按第 10 节交付验证结果。
 
-**推荐顺序**　[Mac 试装](#step-1) → [旧机导出](#step-3) → [恢复数据库](#step-4) → [配置与授权](#step-5) → [离线核验](#step-6) → [自启与验收](#step-7) → [维护和回退](#step-9)
+**推荐顺序**　[密钥清单](#config-checklist) → [Mac 试装](#step-1) → [旧机导出](#step-3) → [恢复数据库](#step-4) → [配置与授权](#step-5) → [离线核验](#step-6) → [自启与验收](#step-7) → [维护和回退](#step-9)
+
+<a id="config-checklist"></a>
+
+## 出发前核对配置与密钥
+
+**保持当前功能时，单独携带两个文件，另备飞书机器人的 Webhook。** 2026-12-12 盘点时，本机 `config/` 有 22 个 JSON，17 个由 Git 管理，另外 5 个的处理方式如下。数据导出工具不打包 `config/`。只从旧机私下传输前两项，不要用旧目录覆盖 Mac 上的整个 `config/`。
+
+| Windows 文件 | 自己要准备什么 | Mac 上的操作 |
+|---|---|---|
+| `config/agent.json` | **单独带走**。DeepSeek 的 `api_key`、`model`、`base_url` | 第 5.1 节放回原相对路径。即使正式评级使用 Codex，六主题简报也会单独调用 DeepSeek。 |
+| `config/futu.json` | **单独带走**。`FUTU_API_KEY` 和 Ed25519 私钥 `FUTU_SECRET` | 第 5.1 节放回原相对路径。保留原有 PEM 换行或 Base64 DER 编码，避免手动重排私钥。 |
+| `config/feishu.local.json` | **留在 Windows**。从机器人管理端准备 Webhook，若启用签名再准备签名密钥。核对群的关键词要求。 | 用第 5.2 节的隐藏输入设置 `MARKET_SIGNAL_FEISHU_WEBHOOK`。签名对应 `MARKET_SIGNAL_FEISHU_SECRET`。切换当天可在旧机[简报状态](http://127.0.0.1:8767/v1/research/briefings)核对 `signature_enabled`。 |
+| `config/analysis.json` | **在 Mac 重建**。记住正式分析模式，原机为 `codex`。 | 第 5.1 节设置 `mode` 和 Mac 可接管的 `codex_thread`。会话 UUID 是绑定标识。当前 Codex 路径使用本机登录，无需另备 OpenAI API Key。 |
+| `config/database.json` | **在 Mac 生成**。原文件只存 `host`、`port`、`database`、`user`。 | 准备目标机 MySQL 管理员登录权限。第 4 节恢复脚本生成新服务用户和此文件，口令另存 `~/.config/market-signal/db-password`。旧机 DPAPI 和 `ms_export` 登录路径留在旧机。 |
+
+**配置文件以外的授权**
+
+- 长桥当前使用 `terminal_api`，本机未发现 `config/longbridge.local.json`。Mac 上由运行服务的用户执行 `longbridge auth login`。按此方案不用准备 App Key、App Secret 或 Access Token。第 5 节列出切换到 SDK 时才需要的三项变量。
+- 保留 Codex 模式时，登录 Mac 的 Codex，确认 CLI 能访问目标会话。若改用 DeepSeek 独立模式，不用迁移聊天绑定，正式评级版本和实验范围随之改变。
+- 新增农业模块使用公开的 NOAA、USDM、USDA 和 ESMIS 资料及原长桥行情，当前实现无需额外天气 Key。
+- 若旧机采用环境变量覆盖文件，请以实际生效的凭据为准。第 5.2 节的 `service-env.json` 供启动包装器读取，放在项目目录外。仓库不自动加载 `.env`。在终端临时设置的变量不保证被登录服务继承。
+
+**随 Git 获取的 17 个通用 JSON**
+
+| 用途 | `config/` 下的文件 |
+|---|---|
+| 行情、日历与采集 | `market_context.json`、`economic_calendar.json`、`macro_collector.json`、`macro_series.json`、`observation.json` |
+| 行业、专题与短线监测 | `rating_sectors.json`、`sectors.json`、`sector_briefings.json`、`turning_points.json`、`macro_topics.json` |
+| 研究方法与核验依据 | `factor_research.json`、`research_methods.json`、`ici_reviewed.json`、`verified_corporate_actions.json` |
+| 任务、实验与验证 | `research_jobs.json`、`research_v4.json`、`validation.json` |
+
+这些文件会随代码提交，不能放私钥、Webhook、数据库口令或会话标识。特别注意 `sector_briefings.json` 只设主题、调度与推送开关。第 5.1 节会暂时关闭这些开关，第 8.3 节再按原计划恢复。更新代码前用 `git status --short -- config` 检查本机改动，不要把迁移期间的临时开关提交到远端。
 
 ## 0　先决定搬什么
 
@@ -253,7 +285,9 @@ test -f market_signal/api.py && test -f dbcheck.py && test -f scripts/restore_ma
 mkdir -p work/logs
 chmod 700 config work work/logs
 chmod 600 config/*.json
-git check-ignore data/ config/agent.json config/futu.json config/database.json config/analysis.json
+for f in data/ config/agent.json config/futu.json config/database.json config/analysis.json config/feishu.local.json config/longbridge.local.json; do
+  git check-ignore -q -- "$f" || { echo "未受 Git 忽略规则保护，请先核对 $f"; exit 1; }
+done
 python3.12 -m venv .venv
 if [ -d "$PRIVATE/wheels" ]; then
   .venv/bin/python -m pip install --no-index --find-links "$PRIVATE/wheels" -r requirements-lock.txt
@@ -298,13 +332,17 @@ PY
 | 能力 | Mac 应做的事 | 如何判断 |
 |---|---|---|
 | MySQL | 使用恢复脚本新建的服务用户。Windows 的数据库 DPAPI 只供旧机导出 | 结构与全量指纹通过 |
-| 长桥 | 默认 `terminal_api`，用真实 Mac CLI 绝对路径和当前用户授权 | `serve` 可用，项目接口返回带时间的只读行情 |
+| 长桥 | 默认 `terminal_api`，包装器把 Mac CLI 所在目录加入 PATH，沿用当前 Mac 用户的终端授权 | `serve` 可用，项目接口返回带时间的只读行情 |
 | 富途 | 沿用私下转移的 `config/futu.json`。当前接入是 Ed25519 签名 HTTP | 配置有效后仍需检查实际跨资产数据的时间与缺项 |
 | DeepSeek | 私有 `config/agent.json` 或部署环境的 `DEEPSEEK_API_KEY`、`MARKET_SIGNAL_DEEPSEEK_MODEL` | 当前项目使用 deepseek-flash。配置就绪不代表调用成功 |
 | Codex | 新机重新登录和绑定 UUID，同一 Mac 用户可找到 CLI | 真实接管需验证领取及完成，排队本身不能证明已研判 |
 | 飞书 | Windows DPAPI 文件留作回退。Mac 使用环境变量 `MARKET_SIGNAL_FEISHU_WEBHOOK`，原机器人启用签名时同时给 `MARKET_SIGNAL_FEISHU_SECRET` | 配置显示 ready 后先用预览，真实发送另行授权 |
 
-富途也可使用成对环境变量 `FUTU_API_KEY` 和 `FUTU_SECRET`。若存在其中一个变量，代码不会再完整回退到文件。长桥 HMAC 仅在已经获得和验证真实三项授权时使用 `MARKET_SIGNAL_QUOTE_TRANSPORT=sdk` 与 `LONGBRIDGE_APP_KEY`、`LONGBRIDGE_APP_SECRET`、`LONGBRIDGE_ACCESS_TOKEN`。本手册沿用已验证的终端通道。不要在 Mac 执行 Windows 专用的 `longbridge-setup`，也不要假定 SDK 替代了所有 CLI 功能。
+优先原样携带两个私有 JSON。若决定改用环境变量，请核对以下覆盖规则。
+
+- 只要定义了 `DEEPSEEK_API_KEY`，服务就优先使用该变量。空值也会阻断文件回退。此时地址固定为 `https://api.deepseek.com`，模型由 `MARKET_SIGNAL_DEEPSEEK_MODEL` 选择，缺省为 `deepseek-flash`。若使用文件，`base_url` 填官方根地址，程序自行附加请求路径。
+- 富途的 `FUTU_API_KEY` 和 `FUTU_SECRET` 必须成对提供。只设其中一个非空变量时，服务不会从文件补齐另一项。
+- 本手册的启动包装器明确指定 `terminal_api`。改用长桥 HMAC 时需另行修改包装器的通道为 `sdk` 并安全注入 `LONGBRIDGE_APP_KEY`、`LONGBRIDGE_APP_SECRET`、`LONGBRIDGE_ACCESS_TOKEN`。当前包装器的私有 JSON 白名单不含这三项。不要在 Mac 执行 Windows 专用的 `longbridge-setup`，也不要假定 SDK 替代了所有 CLI 功能。
 
 ### 5.1　先隔离旧凭据，暂停自动简报
 
@@ -336,7 +374,9 @@ def update(name, **values):
     data = json.loads(p.read_text(encoding="utf-8-sig"))
     data.update(values)
     p.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf8")
-update("market_context.json", cli_executable=str(cli))
+# 仓库默认使用 longbridge，服务在 PATH 中加入实际目录即可。
+if json.loads((cfg/"market_context.json").read_bytes())["cli_executable"] != "longbridge":
+    update("market_context.json", cli_executable="longbridge")
 update("sector_briefings.json", enabled=False, auto_push=False, codex_review=False)
 paths = [str(cli.parent)]
 if os.environ.get("CODEX_BIN"):
@@ -372,12 +412,14 @@ if not sys.stdin.isatty():
 os.umask(0o077)
 p = Path.home()/".config/market-signal/service-env.json"
 env = json.loads(p.read_text()) if p.exists() else {}
-for k in ("DEEPSEEK_API_KEY","FUTU_API_KEY","FUTU_SECRET","MARKET_SIGNAL_FEISHU_WEBHOOK","MARKET_SIGNAL_FEISHU_SECRET"):
+for k in ("DEEPSEEK_API_KEY","MARKET_SIGNAL_DEEPSEEK_MODEL","FUTU_API_KEY","FUTU_SECRET","MARKET_SIGNAL_FEISHU_WEBHOOK","MARKET_SIGNAL_FEISHU_SECRET"):
     v = getpass.getpass(k+" (blank keeps current): ").strip()
     if v:
         env[k] = v
 if bool(env.get("FUTU_API_KEY")) != bool(env.get("FUTU_SECRET")):
     raise SystemExit("Futu credentials must be supplied as a pair")
+if env.get("MARKET_SIGNAL_FEISHU_SECRET") and not env.get("MARKET_SIGNAL_FEISHU_WEBHOOK"):
+    raise SystemExit("Configure the webhook together with the signing secret")
 tmp = p.with_suffix(".new")
 with tmp.open("x",encoding="utf8") as f:
     json.dump(env,f)
@@ -427,19 +469,27 @@ if custom.exists():
         raise SystemExit("Invalid private environment")
     os.environ.update(values)
 cmd = sys.argv[1] if len(sys.argv)==2 else ""
-if cmd=="check":
+if cmd in ("check","check-briefings"):
     from market_signal import analysis_control, research_entry, feishu_push
     r=research_entry.runtime()
     ctl=analysis_control.status()
+    bot,bot_status=feishu_push.local_bot()
     print(dict(mode=r["provider"],model=ctl["model_version"],codex_cli=bool(shutil.which("codex")),
                bound=ctl["codex_bound"],longbridge=r["longbridge"]["transport"],
-               futu=r["futu_configured"],deepseek=r["deepseek_configured"],bot=feishu_push.local_bot()[1]))
+               futu=r["futu_configured"],deepseek=r["deepseek_configured"],bot=bot_status,
+               signature=bool(bot.signing_secret.get_secret_value())))
     if not shutil.which("longbridge") or not r["futu_configured"] or r["account_access"]:
         raise SystemExit("Check local data configuration")
     if r["provider"]=="codex" and (not ctl["codex_bound"] or not shutil.which("codex")):
         raise SystemExit("Codex handoff not configured")
     if r["provider"]=="deepseek" and not r["deepseek_configured"]:
         raise SystemExit("DeepSeek not configured")
+    if cmd=="check-briefings":
+        plan=json.loads((private/"windows-config/sector_briefings.json").read_bytes())
+        if plan["enabled"] and not r["deepseek_configured"]:
+            raise SystemExit("Briefings require a separate DeepSeek configuration")
+        if plan["enabled"] and plan["auto_push"] and bot_status!="ready":
+            raise SystemExit("Configure Feishu before restoring automatic delivery")
     raise SystemExit(0)
 commands = {"api":["-m","market_signal","serve","--port","8767"],
             "observe":["-m","market_signal","db","observe"],
@@ -447,7 +497,7 @@ commands = {"api":["-m","market_signal","serve","--port","8767"],
             "status":["-m","market_signal","db","status"],
             "fingerprint":["dbcheck.py"]}
 if cmd not in commands:
-    raise SystemExit("Choose check, api, observe, schema, status or fingerprint")
+    raise SystemExit("Choose check, check-briefings, api, observe, schema, status or fingerprint")
 os.execv(sys.executable,[sys.executable,"-B","-X","utf8",*commands[cmd]])
 PY
 chmod 600 work/run-mac.py work/executable-paths config/*.json
@@ -624,9 +674,12 @@ PY
 
 已配置机器人时，可用已有且仍有效的简报编号运行 `.venv/bin/python -m market_signal research preview-feishu --revision 编号`。此命令仅预览。若已过时，保留待验。预览不会证明真实投递成功。手动发送、补发、生成付费简报均需明确授权。
 
+先运行 `.venv/bin/python -B work/run-mac.py check-briefings`。它会读取第 5.1 节备份的原计划，检查简报所需的 DeepSeek 配置及自动推送所需的飞书状态，只输出配置状态。要恢复全部功能，应看到 `futu=True`、`deepseek=True`、`bot='ready'`。若机器人要求签名，还应看到 `signature=True`。此检查不发送请求，不能证明密钥未过期或签名正确。
+
 ```bash
 # 仅在确认要恢复原计划后执行。先按第 9 节停 API，核对无旧 worker 再操作
 cd "$APP"
+.venv/bin/python -B work/run-mac.py check-briefings
 .venv/bin/python -B - <<'PY'
 from pathlib import Path
 import json,os
