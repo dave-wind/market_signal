@@ -15,10 +15,13 @@ chmod 700 "$PRIVATE"
 .venv/bin/python - <<'PY'
 import json,os,secrets,subprocess
 from pathlib import Path
-from dbcheck import import_snapshot, verify_bundle, verify_restore
+from dbcheck import import_snapshot, verify_bundle, verify_restore, verify_checkout
 import sys
 bundle=Path(os.environ["BUNDLE"])
 verify_bundle(bundle)
+verify_checkout(bundle,Path.cwd())
+if (bundle/"GIT_COMMIT").exists() and not Path("data/archives/resources").is_dir():
+    raise SystemExit("Extract data.tar.gz at the project root before restoring MySQL")
 secret=Path(os.environ["PRIVATE"])/"db-password"
 client=["mysql","--login-path=ms_admin","--protocol=TCP","--host=127.0.0.1","--port=3306",
         "--default-character-set=utf8mb4"]
@@ -26,7 +29,7 @@ def sql(statement):
     return subprocess.run([*client,"-N","-B"],input=statement,text=True,stdout=subprocess.PIPE,check=True).stdout.strip()
 if secret.exists() or sql("SHOW DATABASES LIKE 'quantmac';") or sql("SELECT COUNT(*) FROM mysql.user WHERE User='msr_mac';")!="0":
     raise SystemExit("Existing target detected; inspect before continuing")
-password=secrets.token_hex(32)
+password=secrets.token_hex(32) + "Aa9!"
 with secret.open("x") as f: f.write(password+"\n")
 secret.chmod(0o600)
 sql("CREATE DATABASE quantmac CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;")
@@ -36,7 +39,11 @@ import_snapshot(bundle, "quantmac", client)
 os.environ.update(MARKET_SIGNAL_DB_NAME="quantmac", MARKET_SIGNAL_DB_HOST="127.0.0.1",
                   MARKET_SIGNAL_DB_PORT="3306", MARKET_SIGNAL_DB_USER="msr_mac",
                   MARKET_SIGNAL_DB_PASSWORD=password)
-subprocess.run([sys.executable,"-m","market_signal","db","validate-schema"],check=True)
+from market_signal import db_schema,db_migration
+from market_signal.research_db import connect_from_env
+with connect_from_env() as conn,conn.cursor() as cur:
+    db_schema.verify(cur,db_schema.catalog())
+    db_migration.verify_relations(conn)
 actual=verify_restore(bundle)
 path=Path("config/database.json.new")
 with path.open("x",encoding="utf-8") as f:

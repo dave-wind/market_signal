@@ -7,12 +7,23 @@ import shutil
 import socket
 import subprocess
 import tarfile
-from work.local_research_runtime import configure
 from dbcheck import fingerprint
+
+def git_revision(root):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
+    head = git("rev-parse", "HEAD")
+    if git("status", "--porcelain") or git("rev-parse", "origin/master") != head:
+        raise RuntimeError("Commit and push project changes to origin/master before export")
+    return head
+
 
 def build_transfer(root, out, database, dump_client, *, client_env=None):
     if os.environ.get("MARKET_SIGNAL_DB_NAME") != database:
         raise RuntimeError("Fingerprint database and dump database must match")
+    head = git_revision(root)
+    if out.resolve().is_relative_to(root.resolve()):
+        raise RuntimeError("Keep private data outside the repository")
     out.mkdir()
     baseline = fingerprint()
     subprocess.run([*dump_client, "--protocol=TCP", "--host=127.0.0.1", "--port=3306",
@@ -26,19 +37,17 @@ def build_transfer(root, out, database, dump_client, *, client_env=None):
         if not (info.isfile() or info.isdir()):
             raise ValueError("Inspect unexpected link/device: "+info.name)
         return info
-    with tarfile.open(out/"project.tar.gz", "w:gz", dereference=False) as archive:
-        for n in ("market_signal","scripts","config","tests","docs","data","README.md","plan.md",
-                  "AGENTS.md","pyproject.toml","requirements.txt","requirements-dev.txt","requirements-lock.txt",
-                  "research.cmd","sql_style.md","dbcheck.py","export_mac.py"):
-            archive.add(root/n, arcname=n, filter=keep)
-    if fingerprint() != baseline:
+    with tarfile.open(out/"data.tar.gz", "w:gz", dereference=False) as archive:
+        archive.add(root/"data", arcname="data", filter=keep)
+    if fingerprint() != baseline or git_revision(root) != head:
         raise RuntimeError("Source changed during export; identify writer and repeat the cutover")
+    (out/"GIT_COMMIT").write_bytes((head+"\n").encode("ascii"))
     (out/"source.json").write_text(json.dumps(baseline,sort_keys=True), encoding="utf-8")
     def digest(path):
         with path.open("rb") as f:
             return file_digest(f,"sha256").hexdigest()
     (out/"SHA256SUMS").write_bytes("".join(digest(out/n)+"  "+n+"\n" for n in
-                                         ("project.tar.gz","quant.sql","source.json")).encode("ascii"))
+                                         ("data.tar.gz","quant.sql","source.json","GIT_COMMIT")).encode("ascii"))
     print("Private transfer ready:",out)
 
 
@@ -48,6 +57,7 @@ def main():
         probe.settimeout(2)
         if probe.connect_ex(("127.0.0.1", 8767)) == 0:
             raise RuntimeError("Windows API is still listening on port 8767; stop project writers before the final export")
+    from work.local_research_runtime import configure
     configure()
     cfg = json.loads((root/"config/database.json").read_text("utf-8"))
     if (cfg["database"], cfg["host"], cfg["port"]) != ("quant", "127.0.0.1", 3306):
@@ -61,5 +71,5 @@ def main():
 
 if __name__ == "__main__":
     import argparse
-    argparse.ArgumentParser(description="Export the stopped research service and its MySQL data").parse_args()
+    argparse.ArgumentParser(description="Export data/ and MySQL with a Git revision. No config/ or application code.").parse_args()
     main()

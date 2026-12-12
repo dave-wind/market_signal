@@ -49,7 +49,11 @@ def fingerprint():
 
 
 def verify_bundle(directory):
-    expected = {"project.tar.gz", "quant.sql", "source.json"}
+    expected = {"quant.sql", "source.json"}
+    if (directory/"GIT_COMMIT").exists():
+        expected.update({"data.tar.gz","GIT_COMMIT"})
+    else:
+        expected.add("project.tar.gz")
     for line in (directory/"SHA256SUMS").read_text("ascii").splitlines():
         digest, _, filename = line.partition("  ")
         if filename not in expected or not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -60,6 +64,16 @@ def verify_bundle(directory):
         expected.remove(filename)
     if expected:
         raise ValueError("Incomplete transfer manifest")
+
+
+def verify_checkout(directory,root):
+    """Require the exact recorded source for data-only bundles."""
+    if not (directory/"GIT_COMMIT").exists():
+        return
+    revision=(directory/"GIT_COMMIT").read_text("ascii").strip()
+    actual=subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}",revision) or revision!=actual:
+        raise ValueError("Git checkout differs from the source recorded in GIT_COMMIT")
 
 
 def import_snapshot(directory, database, mysql_client, *, client_env=None):

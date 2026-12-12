@@ -2,7 +2,7 @@
 
 **适用版本　2026-12-12 · 研究复核 4.1**　｜　[返回 README](../README.md)　｜　[4.1 核验方法](RESEARCH_41.md)　｜　[板块情报](SECTOR_BRIEFINGS.md)　｜　[行情与研判 API](MARKET_API.md)
 
-这份手册按你自己搬运代码的方式编写。可以先复制项目试装，最后再运一次停写后生成的切换包。**只复制代码会缺少 MySQL 中的评级、首次入库时间、实验登记、任务、模拟账页和投递去重记录。** 即使已经拷贝整个 E 盘，仍要做第 3 节的数据库逻辑导出。不要直接搬 MySQL 的数据目录。
+**代码从 [GitHub master](https://github.com/dave-wind/market_signal/tree/master) 获取，数据走私下传输包，密钥由你单独带到 Mac。** Git 不包含 MySQL 中的评级、首次入库时间、实验登记、模拟账页和投递去重记录。正式切换前按第 3 节在 Windows 生成一次最新数据包。不要直接复制 MySQL 数据目录。
 
 > **给 Mac 上接手的 Codex**  
 > 先读本手册、根目录 AGENTS.md 和 README.md。识别当前处于准备、离线恢复、上线还是回退阶段。先检查现有目录和数据库，不覆盖任何已经存在的目标。用户亲自转移私有文件、完成本机登录和输入凭据。可以在 Mac 先完成环境检查，缺最终包时明确列出缺项。拿到最终包后依次核对完整性、空库恢复、原始数据指纹、归档、行情和服务。Windows 停写确认前不启动第二套采集或任务执行器。任何输出只报告状态和脱敏统计。不得读出密钥、发送消息、操作券商账户或补造历史时点。按第 10 节交付验证结果。
@@ -14,7 +14,7 @@
 | 阶段 | Windows | Mac mini | 完成条件 |
 |---|---|---|---|
 | 准备 | 继续运行 | 试装环境、下载依赖、长桥和 Codex 本机登录 | 工具齐备，不连接 Windows 生产库 |
-| 切换 | 停项目写入、保留 MySQL，生成最终包 | 只接收文件 | 源端无写入进程，四个传输文件齐全 |
+| 切换 | 停项目写入、保留 MySQL，生成最终包 | 只接收文件 | 源端无写入进程，五个传输文件齐全 |
 | 离线恢复 | 保持停写 | 解压、新建空库、导入、比对 | 所有表与关键记录一致，归档可读 |
 | 上线 | 旧启动项保持禁用 | 先启动 API，验证后恢复已授权的自动能力 | 仅一套服务接收任务 |
 | 观察 | 保留原机和最终包 | 检查下次真实收盘、重启和断电恢复 | 分开记录迁移验收与后续市场验收 |
@@ -25,7 +25,7 @@
 |---|---|
 | 源码和界面 | `market_signal/` 含静态文件。`scripts/` 含 SQL 和恢复脚本。`tests/` 含前端和后端测试。保留 `docs/`、`README.md`、`AGENTS.md`、`plan.md`、依赖文件及根目录的 `dbcheck.py`、`export_mac.py`。 |
 | 研究数据 | **完整复制 `data/`**，包含原快照、回测、按日研究、历史导入及磁盘归档。只拿数据库无法恢复 ZIP。 |
-| 配置 | `config/` 中既有业务参数也有私密文件。Windows 导出工具会打包整个目录。普通 Git 克隆可能缺少被忽略的 `agent.json`、`futu.json`、本机授权文件及 `data/current_snapshot.json`。 |
+| 配置 | 通用 JSON 跟随 Git。你单独携带 `config/agent.json` 和 `config/futu.json` 或等效密钥。`database.json` 由 Mac 恢复脚本生成，`analysis.json` 绑定新机。Windows DPAPI 文件留在原机。 |
 | 必须在 Mac 重建 | Python venv、MySQL 服务用户、长桥终端授权、Codex 登录与会话绑定、飞书凭据、登录自启与日志目录。 |
 | 只留在源机 | `work/`、`.venv/`、Windows EXE、DPAPI 密文、PID、锁、旧日志及备份。保留 `work/local_research_runtime.py` 与原 Windows 用户环境直至最终导出和回退窗口结束。 |
 
@@ -94,11 +94,12 @@ mysql --login-path=ms_admin --protocol=TCP -h127.0.0.1 -P3306 -e \
 
 目标必须能通过本机 TCP 登录，`quantmac` 不存在、`existing_user=0`，且 `$PRIVATE/db-password` 不存在。检查 MySQL 只对本机开放，兼顾 3306 和可选的 33060。若密码策略强制包含多类字符，在第 4 节导入前先按该节处理。不要削弱已有服务器的密码策略。
 
-### 1.2　提前试装你自己拷过来的代码
+### 1.2　从 GitHub 提前试装
 
-将试装副本放在 `$STAGE`，其下一层直接有 `market_signal/`、`requirements-lock.txt`。下列步骤不需要生产凭据。保留试装副本和正式目标两个不同目录。没有提前复制时可跳过，在第 4 节在线安装。
+先在独立目录准备依赖。试装不需要密钥。需要私有快照的完整测试放在第 6 节执行。若不提前试装，可直接跳到第 2 节，正式环境再在线安装。
 
 ```bash
+git clone --branch master https://github.com/dave-wind/market_signal.git "$STAGE"
 cd "$STAGE"
 test -f market_signal/api.py
 test -f requirements-lock.txt
@@ -108,7 +109,7 @@ mkdir -p "$PRIVATE/wheels"
 .venv-mac-test/bin/python -m pip download --only-binary=:all: -r requirements-lock.txt -d "$PRIVATE/wheels"
 .venv-mac-test/bin/python -m pip install --no-index --find-links "$PRIVATE/wheels" -r requirements-lock.txt
 .venv-mac-test/bin/python -m pip check
-.venv-mac-test/bin/python -B -m unittest discover -s tests
+.venv-mac-test/bin/python -B -m unittest discover -s tests -p test_diagnostics41.py
 node --test tests/frontend.test.cjs
 ```
 
@@ -167,6 +168,8 @@ schtasks /query /tn "MarketSignal-LocalCollector" /fo LIST
 netstat -ano -p tcp | findstr ":8767"
 ```
 
+切换前在项目根执行 `git status --short`、`git fetch origin master`，核实 `git rev-parse HEAD` 与 `git rev-parse origin/master` 一致。导出脚本会拒绝未提交的改动。不要用 `git add -f` 加入本机配置或数据。
+
 登录路径已存在且指向正确实例时不重复设置。用导出账户查询时确认能看见所有项目表。现有 [导出脚本](../export_mac.py) 同时使用本机 Python 配置与 MySQL 登录路径，二者要指向同一台服务器的同一库。核对以下状态，可在本机保存脱敏编号和摘要。避免复制整份任务、配置或请求到聊天。
 
 - [任务](http://127.0.0.1:8767/v1/analysis-jobs?limit=100) 和 [排期](http://127.0.0.1:8767/v1/research/rating-schedule)。上面 SQL 中活动状态应为空，尤其注意等待接管的任务。历史失败保留。
@@ -201,14 +204,15 @@ cd /d E:\quant\market_signal
 
 | 必需文件 | 内容 |
 |---|---|
-| `project.tar.gz` | 本次源码、依赖清单、测试、文档、完整 config 和 data。不含 work 和 Windows venv。 |
+| `data.tar.gz` | 只有 `data/` 树，包含研究档案、历史快照及归档 ZIP。 |
+| `GIT_COMMIT` | 停写时本机与已推送 master 一致的源码提交号。 |
 | `quant.sql` | MySQL 逻辑导出，含持续变化的任务、观测、实验及历史数据库。 |
 | `source.json` | 逐表行数、按主键顺序的内容摘要、自增位置、排序规则和六个原始关键记录。 |
-| `SHA256SUMS` | 上述三个文件的 SHA-256。 |
+| `SHA256SUMS` | 以上四个文件的 SHA-256。 |
 
-在可信 Windows 终端单独运行 `certutil -hashfile "实际完整路径\SHA256SUMS" SHA256`，把摘要另存用于 Mac 核对。把目录中的四个文件原样放入 Mac 的 `$BUNDLE`。可通过加密移动盘或已授权的私有 SFTP/SSH 通道传输。**包中含私密配置和完整历史库**，不要公开上传、提交版本库或放进自动同步的公开目录。顺便单独复制项目根的 `.gitignore` 到 `$STAGE/.gitignore`，当前导出白名单没有包含这个隐藏文件。
+在可信 Windows 终端单独运行 `certutil -hashfile "实际完整路径\SHA256SUMS" SHA256`，把摘要另存用于 Mac 核对。将目录中的五个文件通过加密移动盘或私有通道原样放入 Mac 的 `$BUNDLE`。数据包排除了整个 `config/` 和应用源码，但数据库与历史研究记录仍然私密，不上传到 GitHub。
 
-如果代码此前已搬到 Mac，就把它留在 `$STAGE` 作对照。默认仍将最终包解到全新 `$APP`，这样代码、配置和 data 与 SQL 来自同一次停写。Mac 上已有独立修改时先保留原目录并人工比较，不能在非空工作目录上覆盖。没有 SQL 和 source.json 时只能继续试装，不能宣布历史迁移完成。
+以下流程将正式版本克隆到空目录 `$APP`。如果已有 Mac 工作副本，请保留它，先比较提交号与独立修改。不要把数据解压到已经运行的项目中。
 
 <a id="step-4"></a>
 
@@ -223,15 +227,24 @@ shasum -a 256 SHA256SUMS
 # 先人工比对上面另存的 Windows 清单摘要，完全相同再执行以下命令
 shasum -a 256 -c SHA256SUMS
 test ! -e "$APP" || { echo "目标目录已存在，核对上次进度"; exit 1; }
-mkdir -p "$APP" "$PRIVATE"
+mkdir -p "$(dirname "$APP")" "$PRIVATE"
+git clone --branch master https://github.com/dave-wind/market_signal.git "$APP"
+REV="$(cat "$BUNDLE/GIT_COMMIT")"
+[[ "$REV" =~ ^[a-f0-9]{40}$ ]]
+git -C "$APP" merge-base --is-ancestor "$REV" origin/master
+if [ "$(git -C "$APP" rev-parse HEAD)" != "$REV" ]; then
+  git -C "$APP" switch --detach "$REV"
+fi
+test "$(git -C "$APP" rev-parse HEAD)" = "$REV"
+test ! -e "$APP/data"
 chmod 700 "$APP" "$PRIVATE" "$BUNDLE"
 python3.12 - <<'PY'
 import os, tarfile
 from pathlib import Path
 root = Path(os.environ["APP"])
-with tarfile.open("project.tar.gz", "r:gz") as a:
+with tarfile.open("data.tar.gz", "r:gz") as a:
     members = a.getmembers()
-    if any(not (m.isdir() or m.isfile()) or not (root/m.name).resolve().is_relative_to(root.resolve()) for m in members):
+    if not members or any(not (m.isdir() or m.isfile()) or not m.name.startswith("data/") and m.name!="data" or ".." in Path(m.name).parts or not (root/m.name).resolve().is_relative_to((root/"data").resolve()) for m in members):
         raise SystemExit("包内有异常路径或链接")
     a.extractall(root, members=members, filter="data")
 PY
@@ -240,7 +253,7 @@ test -f market_signal/api.py && test -f dbcheck.py && test -f scripts/restore_ma
 mkdir -p work/logs
 chmod 700 config work work/logs
 chmod 600 config/*.json
-if [ -f "$STAGE/.gitignore" ] && [ ! -e .gitignore ]; then cp "$STAGE/.gitignore" .; fi
+git check-ignore data/ config/agent.json config/futu.json config/database.json config/analysis.json
 python3.12 -m venv .venv
 if [ -d "$PRIVATE/wheels" ]; then
   .venv/bin/python -m pip install --no-index --find-links "$PRIVATE/wheels" -r requirements-lock.txt
@@ -251,7 +264,7 @@ fi
 .venv/bin/python -B -c 'import fastapi,pymysql,pydantic,numpy,pandas,exchange_calendars,cryptography,longbridge,pypdf; print("imports OK")'
 ```
 
-若 `.gitignore` 缺失，不在含私密文件的目录初始化 Git 或同步项目。先从旧机补回，并确认本机的 `config/agent.json`、`config/futu.json`、`config/*.local.json`、`work/`、`.venv/`、`.env` 均不进入版本库。解包时用 [Python tarfile 安全过滤](https://docs.python.org/3/library/tarfile.html#extraction-filters)，同时只接受自己制作和核过摘要的包。
+保留仓库自带的 `.gitignore`。如 master 后续有更新，迁移完再安排升级。不要用 `git clean -fdx`，它会删除被忽略的业务数据和私有配置。解包采用 [Python tarfile 安全过滤](https://docs.python.org/3/library/tarfile.html#extraction-filters)。
 
 ### 4.1　恢复前检查
 
@@ -263,30 +276,15 @@ from dbcheck import verify_bundle
 from pathlib import Path
 import os
 verify_bundle(Path(os.environ["BUNDLE"]))
-print("三份文件校验通过")
+print("四份文件校验通过")
 PY
 /bin/bash -n scripts/restore_mac_db.sh
 ```
 
-检查此前 MySQL 密码策略查询的结果。[现有恢复脚本](../scripts/restore_mac_db.sh) 默认生成 64 位随机十六进制口令。若策略要求大写字母和特殊字符，先在目标机制作兼容副本，保留原脚本，口令仍由本机生成。下列两种入口只选一个，避免重复建库。
+下一步使用 [恢复脚本](../scripts/restore_mac_db.sh) 自动核对 Git 提交号、生成符合常见复杂度要求的随机数据库口令并恢复新库。
 
 ```bash
-# 默认入口
-RESTORE=scripts/restore_mac_db.sh
-# 仅当目标 MySQL 启用了复杂字符要求时，再执行这个条件分支
-if mysql --login-path=ms_admin --protocol=TCP -h127.0.0.1 -P3306 -N -B -e "SHOW VARIABLES LIKE 'validate_password%';" | grep -qi 'policy'; then
-  .venv/bin/python - <<'PY'
-from pathlib import Path
-src = Path("scripts/restore_mac_db.sh").read_text()
-old = "password=secrets.token_hex(32)"
-if src.count(old) != 1:
-    raise SystemExit("请先核对恢复脚本版本")
-with Path("work/restore-mac-strong.sh").open("x") as dst:
-    dst.write(src.replace(old, old + " + 'Aa9!'"))
-PY
-  RESTORE=work/restore-mac-strong.sh
-fi
-/bin/bash "$RESTORE" "$BUNDLE"
+/bin/bash scripts/restore_mac_db.sh "$BUNDLE"
 ```
 
 这一步会拒绝已有 `quantmac`、`msr_mac` 或本机口令文件。它创建 `quantmac` 和仅对该库有权限的 `msr_mac@127.0.0.1`，把服务口令放在 `$PRIVATE/db-password`，导入 SQL，校验表结构和逻辑引用，再用 [dbcheck.py](../dbcheck.py) 逐表比对。成功后才更新 Mac 副本的 `config/database.json`。不要在此前执行 `db init`。
@@ -310,7 +308,7 @@ fi
 
 ### 5.1　先隔离旧凭据，暂停自动简报
 
-以下仅调整 Mac 副本。先保存原配置，停用板块简报与自动推送，防止接管过程中旧任务、重试与自动简报造成额外费用或重复通知。脚本只移动 Windows 专属密文文件，不解密、不打印。此处不会暂停正式评级及其他后台任务，因此就绪前仍不要启动 API。
+**现在由你将私带的 `agent.json` 和 `futu.json` 放进 `$APP/config/` 并执行 `chmod 600 config/agent.json config/futu.json`。** 改用私有环境变量时可跳过文件复制。不要复制旧的 `database.json` 或 DPAPI 密文。以下脚本只在 Mac 保存配置副本，暂停简报和推送。正式评级及其他任务在 API 启动后仍会运行。
 
 ```bash
 cd "$APP"
@@ -477,7 +475,7 @@ done
 
 源机 4.1 参考结果为两套 Windows Python 各 652 项测试通过，前端 86 项通过。Mac 应记录实际数字和任何平台差异。出现 `work.local_research_runtime` 导入错误，多半调用了仅供 Windows 的导出或验证入口。Mac 正常运行使用本节的包装器。低层配置检查只证明可加载，真实通道还要在第 8 节核验。
 
-**上线前最后一道检查**　四份传输文件和库内指纹已通过，ZIP 核验通过，Mac 的数据库配置指向 quantmac，旧机仍停写，8767 未占用。正常启动会写入采集和队列记录，也可能按既有计划调用模型。只有准备好正式接管时再启动。仅测试历史恢复时到此为止。
+**上线前最后一道检查**　五份传输文件和库内指纹已通过，ZIP 核验通过，Mac 的数据库配置指向 quantmac，旧机仍停写，8767 未占用。正常启动会写入采集和队列记录，也可能按既有计划调用模型。只有准备好正式接管时再启动。仅测试历史恢复时到此为止。
 
 <a id="step-7"></a>
 

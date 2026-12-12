@@ -14,7 +14,7 @@
 
 **4.0 研究版与现有正式评级分开运行。** [固定功能和接口说明](docs/RESEARCH_V4.md)包含输入样例、时间口径、自动复核和模型接管方式。[验证](http://127.0.0.1:8767/history?mode=validation)沿用原协议，联合研判另列正式收盘与最后可见版本的差异。独立行业实验不更改原评级、信号与模拟账本。
 
-**[Windows → Mac mini 完整移植手册](docs/MAC_MINI_MIGRATION.md)**　可以先拷贝代码试装。正式切换还需将停写后的 MySQL 导出、完整 data、私有配置和指纹清单一起带走。手册包含 4.1 数据复核、Mac 授权、登录自启、推送恢复与回退步骤。
+**[Windows → Mac mini 完整移植手册](docs/MAC_MINI_MIGRATION.md)**　源码从 GitHub 的 master 分支克隆。停写后运行 `export_mac.py`，私下传输 MySQL、data、Git 提交号和校验清单。密钥单独配置。手册包含 4.1 数据复核、Mac 授权、登录自启、推送恢复与回退步骤。
 
 每天从三个入口使用研究台。[研判](http://127.0.0.1:8767/market)在同一矩阵比较市场、行业、加密主题和关注股。[证据](http://127.0.0.1:8767/calendar)从事前预期追到首次实际值、分钟反应和采用它的评级。[验证](http://127.0.0.1:8767/history?mode=validation)查看收盘交付、到期成绩和模型对照。
 
