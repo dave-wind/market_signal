@@ -1,0 +1,27 @@
+{
+  "scheduled": ["monetary-policy", "data-centers", "huang-oversight"],
+  "topics": {
+    "monetary-policy": {
+      "name": "美国货币政策",
+      "query": "美联储",
+      "all_groups": [["美联储", "federal reserve", "fomc"], ["利率", "加息", "降息", "缩表", "议息", "通胀", "rate cut", "rate hike"]],
+      "compare": ["BD.US2Y", "BD.US10Y", "US..SPX"],
+      "verify": "对照美联储声明或讲话原文、发布时间和收益率。评论与市场预期单独标注。"
+    },
+    "data-centers": {
+      "name": "数据中心建设与审批",
+      "query": "数据中心",
+      "cloud_cashflows": true,
+      "all_groups": [["数据中心", "data center", "data centre"], ["建设", "开工", "审批", "许可", "并网", "取消", "延期", "暂停", "permit", "construction", "grid connection"]],
+      "compare": ["BD.US2Y", "US..SOX", "US..SPX"],
+      "verify": "核对项目所在地、许可或供电文件、涉及的 MW，以及公告日期。再对照融资利率和半导体相对大盘表现。"
+    },
+    "huang-oversight": {
+      "name": "民主党与英伟达监管动向",
+      "query": "黄仁勋",
+      "all_groups": [["黄仁勋", "英伟达", "jensen huang", "nvidia"], ["民主党", "democrat"], ["调查", "听证", "传票", "质询", "致函", "investigat", "subpoena", "hearing", "letter"]],
+      "compare": ["US..SOX", "US..SPX", "US..VIX"],
+      "verify": "核对发函人、委员会原文、调查对象与程序阶段。议员要求调查、正式立案和听证结论分别记录。"
+    }
+  }
+}

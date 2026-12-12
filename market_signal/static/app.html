@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light"><title>市场研究</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/app.css?v=20261212-digest1">
+  <link rel="stylesheet" href="/assets/briefings.css?v=20261212-digest1">
+  <script defer src="/assets/ui.js?v=20261210-qoder1"></script>
+  <script defer src="/assets/router.js?v=20261212-digest1"></script>
+  <script defer src="/assets/jobs.js?v=20261212-backend1"></script>
+  <script defer src="/assets/research-runs.js?v=20261212-review41b"></script>
+  <script defer src="/assets/briefings.js?v=20261212-digest2"></script>
+  <script defer src="/assets/macro-assessment.js?v=20261211-research2"></script>
+  <script defer src="/assets/research-evidence.js?v=20261211-citations1"></script>
+  <script defer src="/assets/public-research.js?v=20261210-qoder1"></script>
+  <script defer src="/assets/archive-views.js?v=20261210-product5"></script>
+  <script defer src="/assets/rating-history.js?v=20261212-review41"></script>
+  <script defer src="/assets/live-quotes.js?v=20261210-product5"></script>
+  <script defer src="/assets/turning-views.js?v=20261210-product5"></script>
+  <script defer src="/assets/rating-views.js?v=20261211-frozen1"></script>
+  <script defer src="/assets/crypto.js?v=20261211-frozen1"></script>
+  <script defer src="/assets/calendar.js?v=20261211-research2"></script>
+  <script defer src="/assets/review.js?v=20261210-product5"></script>
+  <script defer src="/assets/app.js?v=20261212-digest1"></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">跳到内容</a>
+  <header class="app-header">
+    <div class="header-top">
+      <a class="brand" href="/market" data-route><span class="brand-mark" aria-hidden="true">M</span><span>市场研究<small>US MARKET SIGNAL · 只读研究</small></span></a>
+      <form id="global-search" role="search" class="search-form">
+        <label class="sr-only" for="ticker">搜索美股或板块 ETF 代码</label>
+        <input id="ticker" name="symbol" placeholder="搜索代码，如 US.NVDA / BRK.B" maxlength="32" required autocomplete="off" spellcheck="false" autocapitalize="characters">
+        <button type="submit">研究 →</button>
+      </form>
+      <button type="button" id="toggle-jobs" class="button jobs-toggle" aria-expanded="false" aria-controls="job-panel">研判任务</button>
+    </div>
+    <nav id="main-nav" class="main-nav" aria-label="主导航">
+      <a href="/market" data-route data-section="market">研判</a>
+      <a href="/calendar" data-route data-section="evidence">证据</a>
+      <a href="/history?mode=validation" data-route data-section="validation">验证</a>
+    </nav>
+  </header>
+  <div id="app-notice" class="app-notice" role="status" hidden></div>
+  <section id="job-panel" class="jobs-panel" aria-label="研判任务" hidden>
+    <h2>研判任务</h2><p id="job-worker" class="muted" role="status">正在检查执行器…</p><a href="/history?mode=storage" data-route>存储与归档</a><div id="job-list"></div>
+  </section>
+  <main id="content">
+    <div class="page-heading"><div><p id="breadcrumb" class="eyebrow"></p><h1 id="page-title" tabindex="-1">市场研判</h1><p id="page-description" class="muted"></p></div></div>
+    <nav id="section-nav" class="history-subnav" aria-label="当前栏目"></nav>
+    <div id="view" aria-busy="true"><p class="loading" role="status">正在读取研究数据…</p></div>
+    <noscript>此研究台需要 JavaScript。可以通过 <a href="/docs">接口文档</a>读取已保存数据。</noscript>
+    <footer class="app-footer"><span>评级期限 20 个美股交易日 · 证据随发布版本保存</span><a href="/history?mode=validation" data-route>到期验证 →</a></footer>
+  </main>
+</body>
+</html>

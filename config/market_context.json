@@ -1,0 +1,76 @@
+{
+  "cli_executable": "longbridge",
+  "timeout_seconds": 8,
+  "cli_timeout_seconds": 20,
+  "cache_seconds": 30,
+  "quote_max_age_seconds": 180,
+  "max_quote_skew_seconds": 60,
+  "external_sources": {
+    "gold_spot_enabled": true,
+    "gold_max_age_seconds": 300,
+    "cnn_enabled": true,
+    "cnn_secondary_fallback": true,
+    "cn_temperature_enabled": true,
+    "vix_daily_fallback": true,
+    "cnn_max_age_seconds": 3600
+  },
+  "temperature_max_age_seconds": 86400,
+  "temperature_history_days": 7,
+  "calendar_days_ahead": 7,
+  "news_lookback_days": 3,
+  "news_symbol": "NVDA.US",
+  "sentiment_symbols": ["NVDA.US", "SOXL.US"],
+  "instruments": [
+    {"symbol": "NVDA.US", "label": "英伟达", "kind": "stock"},
+    {"symbol": ".SPX.US", "label": "标普 500 指数", "kind": "index"},
+    {"symbol": ".IXIC.US", "label": "纳斯达克综合指数", "kind": "index"},
+    {"symbol": ".NDX.US", "label": "纳斯达克 100 指数", "kind": "index"},
+    {"symbol": ".VIX.US", "label": "Cboe VIX 波动率指数", "kind": "index"},
+    {"symbol": "QQQ.US", "label": "Invesco QQQ（跟踪纳斯达克100）", "kind": "etf_proxy"},
+    {"symbol": "SPY.US", "label": "标普 500 ETF（研究对照）", "kind": "etf_proxy"},
+    {"symbol": "SOXX.US", "label": "iShares 半导体 ETF（行业对照）", "kind": "etf_proxy"},
+    {"symbol": "SOXL.US", "label": "三倍做多半导体（日度杠杆）", "kind": "daily_leveraged_etf"},
+    {"symbol": "GLD.US", "label": "黄金 ETF（美元／份）", "kind": "etf_proxy"},
+    {"symbol": "TLT.US", "label": "美国长期国债 ETF（美元／份）", "kind": "etf_proxy"},
+    {"symbol": "USO.US", "label": "美国原油基金（期货敞口，美元／份）", "kind": "etf_proxy"}
+  ],
+  "calendar_events": [
+    {
+      "event_date": "2026-11-22",
+      "timestamp": "2026-11-22T21:54:00-05:00",
+      "title": "特朗普发帖支持英伟达重新聘任黄仁勋",
+      "source": "Trump's Truth 公开发帖存档",
+      "source_url": "https://www.trumpstruth.org/statuses/43709",
+      "symbols": ["NVDA.US"],
+      "status": "published"
+    },
+    {
+      "event_date": "2026-11-23",
+      "timestamp": "2026-11-23T08:55:00-05:00",
+      "title": "英伟达公告董事会恢复黄仁勋总裁、CEO 和董事职务",
+      "source": "英伟达通过 GlobeNewswire 发布的公告",
+      "source_url": "https://www.globenewswire.com/news-release/2026/11/23/3408381/0/en/nvidia-board-reinstates-jensen-huang-as-president-ceo-and-board-director.html",
+      "symbols": ["NVDA.US"],
+      "status": "published"
+    },
+    {
+      "event_date": "2026-11-23",
+      "timestamp": "2026-11-23T09:07:00-05:00",
+      "title": "特朗普发帖支持英伟达董事会已作出的决定",
+      "source": "特朗普 Truth Social 账号",
+      "source_url": "https://truthsocial.com/@realDonaldTrump/117666141823845971",
+      "symbols": ["NVDA.US"],
+      "status": "published"
+    }
+  ],
+  "leads": [
+    {
+      "event_date": "2026-11-23",
+      "title": "截图称特朗普就黄仁勋发表讲话，讲话原文和发布时间待核实",
+      "source": "用户提供的截图，仅标注发布日期",
+      "source_url": null,
+      "symbols": ["NVDA.US"],
+      "status": "unverified"
+    }
+  ]
+}

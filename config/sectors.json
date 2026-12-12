@@ -1,0 +1,308 @@
+{
+  "universe_version": "us-theme-proxies/1.0",
+  "benchmark": "SPY.US",
+  "themes": [
+    {
+      "id": "ai_compute",
+      "name": "AI 算力",
+      "kind": "equal_weight_sample",
+      "symbols": [
+        "NVDA.US",
+        "AMD.US"
+      ],
+      "scope": "英伟达与 AMD 的上市公司股价等权，观察两家数据中心 GPU 供应商的共同表现；两家公司均有其他业务。",
+      "source_urls": [
+        "https://developer.nvidia.com/blog/inside-the-nvidia-vera-rubin-platform-six-new-chips-one-ai-supercomputer/",
+        "https://www.amd.com/en/products/accelerators/instinct.html"
+      ]
+    },
+    {
+      "id": "cpo",
+      "name": "CPO 光互连",
+      "kind": "equal_weight_sample",
+      "symbols": [
+        "AVGO.US",
+        "COHR.US",
+        "LITE.US"
+      ],
+      "scope": "共封装光学业务样本，覆盖博通的光电共封装平台、相干公司的光学器件和 Lumentum 的激光光源。等权计算三家公司整体股价表现。",
+      "source_urls": [
+        "https://www.broadcom.com/info/optics/cpo",
+        "https://www.coherent.com/news/press-releases/coherent-co-packaged-optics-cpo-technologies-ofc-2026",
+        "https://www.lumentum.com/en/products/data-center/cw-lasers/uhp-lasers-cpo"
+      ]
+    },
+    {
+      "id": "semiconductors",
+      "name": "半导体",
+      "kind": "etf_proxy",
+      "symbols": [
+        "SOXX.US"
+      ],
+      "scope": "美国上市半导体产业链股票 ETF，衡量芯片设计、制造和设备等公司的组合表现。",
+      "source_urls": [
+        "https://www.ishares.com/us/products/239705/ishares-phlx-semiconductor-etf"
+      ]
+    },
+    {
+      "id": "memory_storage",
+      "name": "存储",
+      "kind": "equal_weight_sample",
+      "symbols": [
+        "MU.US",
+        "SNDK.US",
+        "STX.US"
+      ],
+      "scope": "美光、闪迪和希捷的股票等权，覆盖内存、企业固态盘和机械硬盘；读数反映公司股价。",
+      "source_urls": [
+        "https://www.micron.com/products/memory/data-center-memory",
+        "https://www.sandisk.com/products/ssd/enterprise-ssd/sandisk-sn861-nvme-ssd",
+        "https://www.seagate.com/products/enterprise-drives/exos/"
+      ]
+    },
+    {
+      "id": "data_centers",
+      "name": "数据中心",
+      "kind": "etf_proxy",
+      "symbols": [
+        "DTCR.US"
+      ],
+      "scope": "数据中心及数字基础设施 ETF，涵盖数据中心运营商和相关数字基建企业。",
+      "source_urls": [
+        "https://www.globalxetfs.com/funds/dtcr"
+      ]
+    },
+    {
+      "id": "cloud_computing",
+      "name": "云计算",
+      "kind": "etf_proxy",
+      "symbols": [
+        "CLOU.US"
+      ],
+      "scope": "云计算相关企业 ETF，涵盖云软件、平台和基础设施服务。",
+      "source_urls": [
+        "https://www.globalxetfs.com/funds/clou"
+      ]
+    },
+    {
+      "id": "commercial_space",
+      "name": "商业航天",
+      "kind": "equal_weight_sample",
+      "symbols": [
+        "RKLB.US",
+        "LUNR.US"
+      ],
+      "scope": "Rocket Lab 的发射与航天系统业务、Intuitive Machines 的月球任务和航天服务。美股双样本也受政府合同影响。",
+      "source_urls": [
+        "https://investors.rocketlabcorp.com/news-releases/news-release-details/rocket-lab-announces-third-quarter-2026-financial-results-posts",
+        "https://investors.intuitivemachines.com/news-releases/news-release-details/intuitive-machines-selected-nasas-next-generation-lunar-delivery"
+      ]
+    },
+    {
+      "id": "satellites",
+      "name": "卫星",
+      "kind": "equal_weight_sample",
+      "symbols": [
+        "IRDM.US",
+        "VSAT.US"
+      ],
+      "scope": "Iridium 与 Viasat 两家卫星通信企业的等权样本，关注卫星网络和连接服务。",
+      "source_urls": [
+        "https://investor.iridium.com/2023-05-20-Iridium-Adds-to-Constellation-Resilience-with-Launch-of-Spare-Satellites",
+        "https://www.viasat.com/content/viasat-unified/us/en/about/technology/satellite-fleet/viasat-3.html"
+      ]
+    },
+    {
+      "id": "robotics",
+      "name": "机器人",
+      "kind": "etf_proxy",
+      "symbols": [
+        "BOTZ.US"
+      ],
+      "scope": "全球机器人与人工智能企业 ETF，包含工业自动化相关敞口。",
+      "source_urls": [
+        "https://www.globalxetfs.com/funds/botz"
+      ]
+    },
+    {
+      "id": "autonomous_driving",
+      "name": "自动驾驶",
+      "kind": "etf_proxy",
+      "symbols": [
+        "DRIV.US"
+      ],
+      "scope": "自动驾驶及电动车产业链 ETF，同时受整车、电动动力系统和零部件表现影响。",
+      "source_urls": [
+        "https://www.globalxetfs.com/funds/driv"
+      ]
+    },
+    {
+      "id": "nuclear",
+      "name": "核电",
+      "kind": "etf_proxy",
+      "symbols": [
+        "NLR.US"
+      ],
+      "scope": "铀及核能产业 ETF，覆盖铀矿、核电运营和核能设备服务企业。",
+      "source_urls": [
+        "https://www.vaneck.com/us/en/investments/uranium-nuclear-energy-etf-nlr/"
+      ]
+    },
+    {
+      "id": "power_grid",
+      "name": "电网",
+      "kind": "etf_proxy",
+      "symbols": [
+        "GRID.US"
+      ],
+      "scope": "智能电网基础设施 ETF，覆盖电网设备、计量与相关电力技术公司。",
+      "source_urls": [
+        "https://www.ftportfolios.com/Retail/Etf/EtfSummary.aspx?Ticker=GRID"
+      ]
+    },
+    {
+      "id": "aerospace_defense",
+      "name": "军工",
+      "kind": "etf_proxy",
+      "symbols": [
+        "ITA.US"
+      ],
+      "scope": "美国航空航天与国防企业 ETF，兼有商用航空制造敞口。",
+      "source_urls": [
+        "https://www.ishares.com/us/products/239502/ishares-us-aerospace-defense-etf"
+      ]
+    },
+    {
+      "id": "clean_energy",
+      "name": "新能源",
+      "kind": "etf_proxy",
+      "symbols": [
+        "ICLN.US"
+      ],
+      "scope": "全球清洁能源股票 ETF，覆盖可再生能源生产及相关技术设备。",
+      "source_urls": [
+        "https://www.ishares.com/us/products/239738/ishares-global-clean-energy-etf"
+      ]
+    },
+    {
+      "id": "solar",
+      "name": "光伏",
+      "kind": "etf_proxy",
+      "symbols": [
+        "TAN.US"
+      ],
+      "scope": "太阳能产业 ETF，反映全球太阳能相关企业的股票表现。",
+      "source_urls": [
+        "https://www.invesco.com/us/en/financial-products/etfs/invesco-solar-etf.html"
+      ]
+    },
+    {
+      "id": "lithium_batteries",
+      "name": "锂电池",
+      "kind": "etf_proxy",
+      "symbols": [
+        "LIT.US"
+      ],
+      "scope": "全球锂与电池科技股票 ETF，覆盖锂矿开采、加工和电池生产。",
+      "source_urls": [
+        "https://www.globalxetfs.com/funds/lit"
+      ]
+    },
+    {
+      "id": "oil",
+      "name": "石油",
+      "kind": "etf_proxy",
+      "symbols": [
+        "XOP.US"
+      ],
+      "scope": "美国油气勘探生产股票 ETF，涵盖综合油气、开采及炼化营销企业；计价对象为基金份额。",
+      "source_urls": [
+        "https://www.ssga.com/us/en/intermediary/etfs/state-street-spdr-sp-oil-gas-exploration-production-etf-xop"
+      ]
+    },
+    {
+      "id": "natural_gas",
+      "name": "天然气",
+      "kind": "etf_proxy",
+      "symbols": [
+        "FCG.US"
+      ],
+      "scope": "天然气股票 ETF，以从事天然气勘探与生产的公司衡量行业表现。",
+      "source_urls": [
+        "https://www.ftportfolios.com/Retail/Etf/EtfSummary.aspx?Ticker=FCG"
+      ]
+    },
+    {
+      "id": "copper",
+      "name": "铜／有色",
+      "kind": "etf_proxy",
+      "symbols": [
+        "COPX.US"
+      ],
+      "scope": "全球铜矿企业股票 ETF。该行代表铜矿生产商，其他有色金属覆盖有限。",
+      "source_urls": [
+        "https://www.globalxetfs.com/funds/copx"
+      ]
+    },
+    {
+      "id": "gold",
+      "name": "黄金",
+      "kind": "etf_proxy",
+      "symbols": [
+        "GDX.US"
+      ],
+      "scope": "黄金矿业股票 ETF，衡量上市矿企表现。现货 XAU/USD 和黄金基金 GLD 在跨资产对照中单列。",
+      "source_urls": [
+        "https://www.vaneck.com/us/en/investments/gold-miners-etf-gdx/"
+      ]
+    },
+    {
+      "id": "financials",
+      "name": "银行金融",
+      "kind": "etf_proxy",
+      "symbols": [
+        "XLF.US"
+      ],
+      "scope": "标普 500 金融行业 ETF，包含银行、保险、资本市场与其他金融服务。",
+      "source_urls": [
+        "https://www.ssga.com/us/en/intermediary/etfs/state-street-financial-select-sector-spdr-etf-xlf"
+      ]
+    },
+    {
+      "id": "biotech",
+      "name": "生物医药",
+      "kind": "etf_proxy",
+      "symbols": [
+        "XBI.US"
+      ],
+      "scope": "美国生物科技行业 ETF，主要衡量生物技术企业，对其他制药子行业覆盖有限。",
+      "source_urls": [
+        "https://www.ssga.com/us/en/intermediary/etfs/state-street-spdr-sp-biotech-etf-xbi"
+      ]
+    },
+    {
+      "id": "consumer",
+      "name": "消费",
+      "kind": "etf_proxy",
+      "symbols": [
+        "XLY.US"
+      ],
+      "scope": "标普 500 可选消费行业 ETF，覆盖零售、汽车、休闲服务等可选消费活动。",
+      "source_urls": [
+        "https://www.ssga.com/us/en/intermediary/etfs/state-street-consumer-discretionary-select-sector-spdr-etf-xly"
+      ]
+    },
+    {
+      "id": "rare_earth",
+      "name": "稀土",
+      "kind": "etf_proxy",
+      "symbols": [
+        "REMX.US"
+      ],
+      "scope": "稀土与战略金属股票 ETF，覆盖矿产开采、加工和回收等企业，包含其他战略金属。",
+      "source_urls": [
+        "https://www.vaneck.com/us/en/investments/rare-earth-strategic-metals-etf-remx/"
+      ]
+    }
+  ]
+}

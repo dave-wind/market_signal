@@ -1,0 +1,18 @@
+.brief-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,1fr);gap:24px;align-items:start}
+.brief-strip,.brief-split{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.brief-split{justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line-2);font-size:14px}
+.brief-split:last-child{border:0}
+.brief-main,.brief-side{min-width:0}
+.brief-card{border:1px solid #dce1eb;border-radius:14px;overflow:hidden;background:var(--paper);color:#222936;box-shadow:0 3px 12px #14223d05}
+.brief-card header{background:#e2eeff;color:#1456c0;padding:16px 22px;font-size:17px;font-weight:650}
+.brief-card header[data-color=red]{color:#ab322e;background:#ffe9e6}
+.brief-card header[data-color=orange]{color:#97510c;background:#fff0da}
+.brief-card header[data-color=turquoise]{color:#107369;background:#dcf6f0}
+.brief-card header:is([data-color=indigo],[data-color=purple]){color:#5147ae;background:#eeebff}
+.brief-body{padding:17px 22px 20px}
+.brief-body p{white-space:pre-line;line-height:1.7;font-size:15px;margin:0 0 8px;overflow-wrap:anywhere}
+.brief-body small{display:block;font-size:13px;line-height:1.7;color:#626d80;margin-bottom:8px}
+.brief-body a{color:#175bcc}
+.brief-body hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+.brief-body .brief-line{margin-top:11px}
+@media(max-width:860px){.brief-grid{grid-template-columns:minmax(0,1fr);gap:14px}.brief-card header,.brief-body{padding:13px 15px}.brief-card header{font-size:16px}.brief-body p{font-size:14px}}

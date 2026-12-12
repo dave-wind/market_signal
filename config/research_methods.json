@@ -1,0 +1,109 @@
+{
+  "schema_version": "research-methods/1.0",
+  "model_version": "pdf-research-methods/1.1",
+  "sources": [
+    {"report_id":"global-macro-20261125-afternoon", "title":"全球宏观日报 · 11 月 25 日午后", "market_date_us":"2026-11-24", "sha256":"3c4f7773a31ef777c735d09e85ef136b013723118a409ef49e8b789de81a6dd1", "artifact":"data/runs/2026-11-25/pdf_research.json"},
+    {"report_id": "macro-20261114-v62", "title": "全球宏观 · 11 月 14 日午后", "market_date_us": "2026-11-13", "sha256": "6548fb3fbd85e770e0bdfda4dc54363c0a52150cad9ad9045d20f0ac60470776", "artifact": "data/runs/2026-11-24/pdf_research.json"},
+    {"report_id": "macro-20261120-v62-lite", "title": "全球宏观量化报告 · 11 月 20 日", "market_date_us": "2026-11-19", "sha256": "fd0930a8285f95a1566f18ec12f02bb6cc34504fa7e903091ffc97105068c493", "artifact": "data/runs/2026-11-24/pdf_research.json"},
+    {"report_id": "global-macro-20261123-close-20261124-am", "title": "全球宏观策略日报 · 11 月 23 日收盘", "market_date_us": "2026-11-23", "sha256": "976834876d0838a1fecdb871408597164afd189c6c23c0d8874e6f7954ec2ca1", "artifact": "data/runs/2026-11-24/nvda_macro_1042_et.json"}
+  ],
+  "resources": {
+    "brief": "/v1/research/brief/{symbol}",
+    "calendar": "/v1/calendar",
+    "context": "/v1/market-context"
+  },
+  "methods": [
+    {
+      "id": "cross-report-universe",
+      "question": "跨期变化来自市场价格，还是作者换了代表指数？",
+      "sources": [{"report_id":"global-macro-20261125-afternoon","pages":[1,2,10,14,16]},{"report_id":"macro-20261120-v62-lite","pages":[1,8]}],
+      "inputs": [{"resource":"context","pointers":["/quotes","/as_of"]}],
+      "procedure": ["把每期美股分数展开至指数与交易日。11 月 25 日的三指数日分均值是 21.33，11 月 20 日版用标普一项。只有成分、权重、时段一致才比较得分。"],
+      "invalidation": "成分或计分映射改变时，跨版趋势留空，回到同指数原始行情。",
+      "limitations": "缺少未取整的底层分项，算术吻合只验证可复算的显示精度。"
+    },
+    {
+      "id": "sector-confirmation",
+      "question": "这次涨跌是否得到相关行业的价格确认？",
+      "sources": [
+        {"report_id": "macro-20261114-v62", "pages": [8, 13]},
+        {"report_id": "macro-20261120-v62-lite", "pages": [2, 6]},
+        {"report_id": "global-macro-20261123-close-20261124-am", "pages": [6, 7]}
+      ],
+      "inputs": [
+        {"resource": "brief", "pointers": ["/stock/data/live_quote", "/sectors/themes", "/sectors/benchmark", "/sectors/session", "/benchmarks_and_assets"]}
+      ],
+      "procedure": [
+        "从业务敞口选择可比主题。例如研究英伟达时，先看半导体，再看算力和配套产业。逐项列出代理证券或样本成员、观察日期与时段。",
+        "比较个股相对前收涨跌幅、主题涨跌幅 return_pct 和主题相对 SPY 的差值 relative_to_spy_pp。百分点差为两个百分比收益相减。先核对主题覆盖和每条报价的来源时刻，缺失或时段不同时保留空值。",
+        "检查同方向上涨或下跌的成员数和样本数。个股与主题同涨而主题跑输 SPY，仅支持同向上涨；主题亦跑赢 SPY 才支持相对强势。相对弱势可作反向检查。"
+      ],
+      "invalidation": "个股上涨而相关主题持续落后，或剔除与个股重叠的成员后其余样本走弱，均削弱行业共同走强的解释。",
+      "limitations": "多个主题可能包含同一股票。ETF 只提供自身价格，ETF 一行不能回答持仓中有多少只股票上涨。主题样本仅覆盖配置的证券；无完整成分及权重时，全行业广度留空。"
+    },
+    {
+      "id": "rebound-across-horizons",
+      "question": "单日反弹是否得到更长周期和市场情绪的确认？",
+      "sources": [
+        {"report_id": "macro-20261114-v62", "pages": [2, 3]},
+        {"report_id": "macro-20261120-v62-lite", "pages": [2, 9]},
+        {"report_id": "global-macro-20261123-close-20261124-am", "pages": [3, 12]}
+      ],
+      "inputs": [
+        {"resource": "brief", "pointers": ["/stock/score_date", "/stock/score", "/stock/data", "/stock/signal", "/stock/invalidation", "/market", "/assessment"]},
+        {"resource": "context", "pointers": ["/analysis", "/sentiment", "/effective_cnn"]}
+      ],
+      "procedure": [
+        "逐项标注当前常规报价时间、最近已完成日线日期和市场情绪观测时间。解释个股较前收的方向，并读取本机规则的五日收益、在此前六十个五日收益中的百分位及触发条件。",
+        "结合市场规则的两条指数确认和行业证据。CNN 贪恐分、长桥市场温度、VIX 指数点数和个股动量分位分别报告；若方向分歧，保留各自的时间窗口。",
+        "用后续独立交易日的收盘和归档样本检验反弹能否维持。11 月 23 日报告的 38.7 × 0.8 + 33.7 × 0.2 = 37.7 可核对作者算术。"
+      ],
+      "invalidation": "价格重新回到触发前收的不利一侧，或新的完整日线使原有极端分位消失时，按对应版本的 invalidation 撤销确认。后续板块未跟随也会削弱趋势修复假设。",
+      "limitations": "作者日周 RAW 的七项离散映射和全部历史状态仍缺。其综合分与组合仓位只在原报告中引用；本机价格分位属于另一个有版本的指标。"
+    },
+    {
+      "id": "event-time-and-surprise",
+      "question": "一条宏观发布或公司消息，在时间顺序上能否解释这段行情？",
+      "sources": [
+        {"report_id": "macro-20261114-v62", "pages": [1, 22]},
+        {"report_id": "macro-20261120-v62-lite", "pages": [1, 14]},
+        {"report_id": "global-macro-20261123-close-20261124-am", "pages": [1, 18, 21]}
+      ],
+      "inputs": [
+        {"resource": "calendar", "pointers": ["/days", "/as_of"]},
+        {"resource": "brief", "pointers": ["/news", "/macro", "/assembled_at"]}
+      ],
+      "procedure": [
+        "按发布机构、完整系列名称、统计期、单位和倍率识别事件。分别登记预定时刻、新闻首发或实际可核验的发布时间、看到实际值的时刻。仅当日历事件已公布且同口径 actual、estimate 都有值时，才计算公布值减市场预期。",
+        "选择发布前最后一根已经结束的分钟线及发布后已结束的窗口，对照个股和行业。历史报告首次可得时刻未知时，排除以该报告作实时触发的回测。",
+        "若发布前跌幅已形成，标注已发生的部分。把原始日历前值和发布机构修订前值并列。"
+      ],
+      "invalidation": "价格变化早于已核实的首次公开时刻，削弱用该消息解释此前价格变化的假设。上游时标或历史修订改变时需要重核。",
+      "limitations": "日历和新闻可直接获取；上下文只偶尔附有专门留存的分钟窗口。缺少窗口时需另取长桥分钟线，未取到时保留证据缺口。宏观数据的统计期不能替代公布时间。"
+    },
+    {
+      "id": "flow-provenance",
+      "question": "所谓资金流，实际依据是净申购、买卖净额、成交额，还是价格涨跌？",
+      "sources": [
+        {"report_id": "macro-20261114-v62", "pages": [11, 13, 25]},
+        {"report_id": "macro-20261120-v62-lite", "pages": [2, 7, 15]},
+        {"report_id": "global-macro-20261123-close-20261124-am", "pages": [11, 21]}
+      ],
+      "inputs": [
+        {"resource": "brief", "pointers": ["/sectors/themes", "/benchmarks_and_assets"]}
+      ],
+      "procedure": [
+        "先读每个资金图的脚注，记录序列截止日、原始单位、是否估算以及所用代理。11 月 23 日收盘报告的美股资金页只覆盖到 11 月 20 日，净额列为空。",
+        "现有主题价格可用于描述相对强弱。需要检验连续资金流入时，另取经日期对齐的基金申购赎回或份额记录，保留来源、发布时间和拆并份额调整。核心证据包未提供这些项目时，将净流入证据记为缺失。"
+      ],
+      "invalidation": "取得同一产品、同一时段的实际净赎回，将削弱用价格上行推断净流入的解释；时间或产品不同只能记为未验证。",
+      "limitations": "成交额没有净流向；持仓资产价格变动也会改变基金规模。资产规模增长本身不能用作净申购量。"
+    }
+  ],
+  "interpretation": {
+    "validated_predictive_edge": false,
+    "probability_up": null,
+    "output_fields": ["观察截止时间和时段", "标的与样本覆盖", "事实及来源", "模型版本和固定规则结果", "研究解释", "缺失数据", "下一项核对或反证"],
+    "on_missing_input": "仅搁置依赖该输入的结论。原始报告的配置或仓位意见保留为引文背景。"
+  }
+}

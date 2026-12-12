@@ -1,0 +1,42 @@
+{
+  "default_weeks": 2,
+  "cache_seconds": 180,
+  "category_rules": [
+    {"key": "energy", "label": "能源库存与供需", "pattern": "\\bEIA\\b|原油|天然气|汽油|馏分油|取暖油|炼油厂|crude oil|natural gas|gasoline"},
+    {"key": "inflation", "label": "通胀（CPI、PCE、PPI）", "pattern": "CPI|PPI|PCE.*(价格|物价)|消费者价格|消费价格指数|生产者价|生产价格|物价指数|通胀|平减指数|consumer price|producer price|pce prices?|price deflator|inflation"},
+    {"key": "services_pmi", "label": "服务业与综合 PMI", "pattern": "非制造业|服务业|综合采购经理|综合PMI|services?\\s+pmi|non.manufacturing|composite\\s+pmi"},
+    {"key": "manufacturing", "label": "制造业、PMI 与工业", "pattern": "制造业(?!岗位|就业人数)|PMI|采购经理|工业(生产|产出)|产能利用|工厂订单|耐用品|资本品订单|manufacturing pmi|industrial production|durable goods|factory orders"},
+    {"key": "growth", "label": "经济增长与生产率", "pattern": "GDP|国内生产总值|全国活动|生产率|生产力|景气|productivity|gross domestic product|national activity"},
+    {"key": "employment", "label": "就业、非农与工资", "pattern": "非农|就业|失业|职位|岗位|劳动力|劳动参与|时薪|工时|平均收益|劳动成本|每周平均实际所得|裁员|payroll|jobless|unemployment|employment|job openings|hourly earnings|ADP|JOLTS"},
+    {"key": "housing", "label": "住房与地产", "pattern": "成屋|新屋|建筑|住房|房价|房地产|抵押贷款|房贷|FHFA|Case.?Shiller|housing|mortgage|home sales|building permit"},
+    {"key": "central_bank", "label": "央行与政策利率", "pattern": "FOMC|FFR|议息|美联储|联邦基金|联储.*(决议|利率|会议|讲话)|federal funds|monetary policy"},
+    {"key": "consumption", "label": "消费与个人收入", "pattern": "零售|消费|个人(收入|所得)|汽车销量|红皮书|批发销售|retail|personal income|consumer|consumption|auto sales|redbook"},
+    {"key": "trade", "label": "贸易与库存", "pattern": "贸易|批发库存|商业库存|trade balance|inventor"},
+    {"key": "treasury", "label": "国债与财政", "pattern": "国债|政府债|预算|treasury|budget"},
+    {"key": "other", "label": "其他经济数据", "pattern": null}
+  ],
+  "series_label_source": "Longbridge finance-calendar --lang en / zh-CN, 2026-11-23; chart_uid 对照，同名指标保留原系列标识。",
+  "series_labels": {
+    "ind:30771886": "CPI 全项目（环比）",
+    "ind:30771797": "CPI 全项目价格指数变动（环比，单列系列）",
+    "ind:30771871": "CPI 城市样本全项目（同比）",
+    "ind:30771844": "核心 CPI（环比）",
+    "ind:30771867": "核心 CPI（同比）",
+    "ind:30771712": "PCE 物价指数（环比）",
+    "ind:30771701": "PCE 物价指数（同比）",
+    "ind:30771661": "核心 PCE 物价指数（环比）",
+    "ind:30771724": "核心 PCE 物价指数（同比）",
+    "ind:30772024": "剔除食品、能源和住房的 PCE 价格（环比）",
+    "ind:30772002": "剔除能源和住房的 PCE 服务价格（环比）",
+    "ind:30771890": "非农就业岗位变动（人数）"
+  },
+  "official_releases": [
+    {"date": "2026-11-25", "time_et": "08:30", "title": "美国三季度 GDP 第二次估计和企业利润初值", "category": "growth", "agency": "BEA", "url": "https://www.bea.gov/news/schedule"},
+    {"date": "2026-11-25", "time_et": "08:30", "title": "美国 10 月个人收入与支出（含 PCE 价格指数）", "category": "inflation", "agency": "BEA", "url": "https://www.bea.gov/news/schedule"},
+    {"date": "2026-12-04", "time_et": "08:30", "title": "美国 11 月就业形势报告（非农）", "category": "employment", "agency": "BLS", "url": "https://www.bls.gov/schedule/2026/12_sched.htm"},
+    {"date": "2026-12-08", "time_et": null, "title": "FOMC 议息会议第一天", "category": "central_bank", "agency": "Federal Reserve", "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"},
+    {"date": "2026-12-09", "time_et": "14:00", "phase": "statement", "title": "FOMC 利率决议、声明与经济预测", "category": "central_bank", "agency": "Federal Reserve", "url": "https://www.federalreserve.gov/newsevents/2026-December.htm"},
+    {"date": "2026-12-09", "time_et": "14:30", "phase": "press_conference", "title": "FOMC 记者会", "category": "central_bank", "agency": "Federal Reserve", "url": "https://www.federalreserve.gov/newsevents/2026-December.htm"},
+    {"date": "2026-12-10", "time_et": "08:30", "title": "美国 11 月消费者价格指数（CPI）", "category": "inflation", "agency": "BLS", "url": "https://www.bls.gov/schedule/2026/12_sched.htm"}
+  ]
+}

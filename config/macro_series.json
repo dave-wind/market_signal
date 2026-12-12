@@ -1,0 +1,15 @@
+{
+  "months": 24,
+  "timeout_seconds": 6,
+  "cache_seconds": 3600,
+  "retry_seconds": 60,
+  "stale_days_after_period_end": 60,
+  "series": [
+    {"id": "PAYEMS", "name": "美国非农就业人数", "category": "就业", "unit": "千人", "change_type": "difference", "change_unit": "千人"},
+    {"id": "CPIAUCSL", "name": "美国居民消费价格指数", "category": "通胀", "unit": "指数（1982–84=100）", "change_type": "percent", "change_unit": "%"},
+    {"id": "IPMAN", "name": "美国制造业产出", "category": "制造业", "unit": "指数（2017=100）", "change_type": "percent", "change_unit": "%"},
+    {"id": "UNRATE", "name": "美国失业率", "category": "就业", "unit": "%", "change_type": "difference", "change_unit": "个百分点"},
+    {"id": "PCEPI", "name": "美国 PCE 物价指数", "category":"通胀", "unit":"指数（2017=100）", "change_type":"percent", "change_unit":"%"},
+    {"id": "PCEPILFE", "name": "美国核心 PCE 物价指数", "category":"通胀", "unit":"指数（2017=100）", "change_type":"percent", "change_unit":"%"}
+  ]
+}

@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS msr_v1_watch_symbol (
+    symbol VARCHAR(24) PRIMARY KEY,
+    name VARCHAR(200) NOT NULL,
+    active BOOLEAN NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -1,0 +1,171 @@
+{
+  "version": "sector-brief/1.0",
+  "enabled": true,
+  "provider": "deepseek",
+  "auto_push": true,
+  "codex_review": true,
+  "scan_seconds": 120,
+  "alert_window_minutes": 30,
+  "alert_cooldown_minutes": 60,
+  "max_alerts_per_day": 4,
+  "manual_period_minutes": 15,
+  "topics": [
+    {
+      "id": "chips",
+      "name": "半导体",
+      "query": "半导体",
+      "terms": [
+        "芯片",
+        "半导体",
+        "晶圆",
+        "台积电",
+        "英伟达",
+        "光刻",
+        "存储器",
+        "semiconductor"
+      ],
+      "symbols": [
+        "SOXX.US"
+      ],
+      "companies": [
+        "NVDA.US",
+        "AMD.US",
+        "AVGO.US",
+        "TSM.US",
+        "MU.US"
+      ]
+    },
+    {
+      "id": "compute",
+      "name": "AI 算力",
+      "query": "AI算力",
+      "terms": [
+        "算力",
+        "数据中心",
+        "GPU",
+        "英伟达",
+        "人工智能",
+        "AI基础设施",
+        "智算",
+        "推理芯片"
+      ],
+      "symbols": [
+        "NVDA.US",
+        "AMD.US"
+      ],
+      "companies": [
+        "NVDA.US",
+        "AMD.US",
+        "MSFT.US",
+        "GOOGL.US",
+        "AMZN.US"
+      ]
+    },
+    {
+      "id": "power",
+      "name": "电力能源",
+      "query": "电力",
+      "terms": [
+        "电力",
+        "电网",
+        "发电",
+        "核能",
+        "核电",
+        "燃气轮机",
+        "供电",
+        "公用事业"
+      ],
+      "symbols": [
+        "GRID.US",
+        "NLR.US"
+      ],
+      "companies": [
+        "CEG.US",
+        "VST.US",
+        "NEE.US",
+        "GEV.US"
+      ]
+    },
+    {
+      "id": "robotics",
+      "name": "机器人",
+      "query": "机器人",
+      "terms": [
+        "机器人",
+        "自动化",
+        "人形",
+        "具身智能",
+        "Optimus",
+        "robotics"
+      ],
+      "symbols": [
+        "BOTZ.US"
+      ],
+      "companies": [
+        "TSLA.US",
+        "ISRG.US",
+        "TER.US",
+        "ROK.US"
+      ]
+    },
+    {
+      "id": "crypto",
+      "name": "加密资产",
+      "query": "比特币",
+      "terms": [
+        "比特币",
+        "以太坊",
+        "加密货币",
+        "加密资产",
+        "BTC",
+        "ETHA",
+        "稳定币",
+        "数字货币"
+      ],
+      "symbols": [
+        "IBIT.US",
+        "ETHA.US"
+      ],
+      "companies": [
+        "COIN.US",
+        "MSTR.US",
+        "IBIT.US",
+        "ETHA.US"
+      ]
+    }
+  ],
+  "important_terms": [
+    "正式批准",
+    "正式发布",
+    "上调指引",
+    "下调指引",
+    "上调盈利预期",
+    "下调盈利预期",
+    "出口限制",
+    "出口管制",
+    "禁止出口",
+    "制裁",
+    "禁令",
+    "签署协议",
+    "签订合同",
+    "取消订单",
+    "暂停出货",
+    "停产",
+    "关税",
+    "削减资本开支",
+    "上调资本开支",
+    "暂停交易",
+    "宣布收购",
+    "监管批准",
+    "破产",
+    "大规模停电",
+    "交易所遭黑客",
+    "暂停提现",
+    "重大漏洞",
+    "撤回指引",
+    "澄清公告",
+    "辟谣",
+    "终止合作",
+    "召回"
+  ]
+}

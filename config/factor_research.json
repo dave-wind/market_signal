@@ -1,0 +1,90 @@
+{
+  "reviewed_at": "2026-12-05T01:00:39+00:00",
+  "review_method": "原始论文、作者研究页和机构官网原文逐项核验；只保存自主摘要、出处与应用边界，不镜像全文。",
+  "sources": [
+    {
+      "id": "research.bernanke-kuttner-2004", "kind": "paper", "publisher": "Federal Reserve FEDS",
+      "authors": "Ben S. Bernanke; Kenneth N. Kuttner",
+      "title": "What Explains the Stock Market’s Reaction to Federal Reserve Policy?",
+      "published_period": "2004-03", "edition": "FEDS 2004-16，所读论文封面 March 2004",
+      "url": "https://www.federalreserve.gov/pubs/feds/2004/200416/200416pap.pdf", "locator": "摘要及政策意外识别方法",
+      "horizon": "历史政策公告事件研究",
+      "factor_views": {"policy": "区分预期内利率调整与意外政策冲击；股票反应涉及预期超额收益变化。", "financial": "政策影响通过贴现与风险补偿渠道传导。"},
+      "application": "冻结会前预期，将实际决议与已计价预期分开，不按利率升降机械解释股价。",
+      "limitation": "历史平均关联不是当期价格目标；本系统不套用论文弹性系数。研究者观点不代表央行政策立场。"
+    },
+    {
+      "id": "research.jarocinski-karadi-2018", "kind": "paper", "publisher": "ECB Working Paper Series",
+      "authors": "Marek Jarociński; Peter Karadi",
+      "title": "Deconstructing monetary policy surprises: the role of information shocks",
+      "published_period": "2018-02", "edition": "Working Paper 2133，Revised June 2018",
+      "url": "https://www.ecb.europa.eu/pub/pdf/scpwps/ecb.wp2133.en.pdf", "locator": "摘要及高频利率、股价联合识别",
+      "horizon": "公告附近高频窗口及宏观响应",
+      "factor_views": {"policy": "政策公告可能同时包含政策冲击和经济前景信息。", "growth": "利率与股票同向上涨可能包含正向经济信息，区别于利率升、股价跌。", "risk": "需要联合观测利率与股价。"},
+      "application": "保留利率、股价方向冲突；FOMC声明与记者会分窗研究。",
+      "limitation": "本系统日终数据不能复现论文的高频因果识别，ETF价格也不等于直接利率观测。作者观点不是ECB官方观点。"
+    },
+    {
+      "id": "research.bauer-swanson-2022", "kind": "paper", "publisher": "NBER Working Paper 27013",
+      "authors": "Michael D. Bauer; Eric T. Swanson",
+      "title": "An Alternative Explanation for the Fed Information Effect",
+      "published_period": "2022-04", "edition": "April 2020，Revised April 2022；采用所读工作论文版本",
+      "url": "https://www.nber.org/system/files/working_papers/w27013/w27013.pdf", "locator": "摘要及公开经济新闻控制",
+      "horizon": "政策公告与预期修订",
+      "factor_views": {"policy": "央行和专业预测者可能同时对既有公开经济消息作出反应。", "growth": "事前经济信息可解释部分看似央行信息效应的现象。"},
+      "application": "保留与信息冲击解释的分歧；固定会前数据截止，检验新增政策信息的增量。",
+      "limitation": "不能凭利率和股价的符号认定是哪一种机制；工作论文所述观点属于作者。"
+    },
+    {
+      "id": "research.mclean-pontiff-2016", "kind": "paper", "publisher": "The Journal of Finance / Wiley",
+      "authors": "R. David McLean; Jeffrey Pontiff",
+      "title": "Does Academic Research Destroy Stock Return Predictability?",
+      "published_period": "2015-10-13", "edition": "首次在线2015-10-13；2016年71(1)，5–32，DOI 10.1111/jofi.12365",
+      "url": "https://onlinelibrary.wiley.com/doi/full/10.1111/jofi.12365", "locator": "摘要；97项横截面股票收益预测变量",
+      "horizon": "因子样本外与发表后表现",
+      "factor_views": {"risk": "学术公开后预测表现可能衰减，已知因子之间的相关性可能变化。", "financial": "研究公开和参与者学习会改变可获得的历史优势。"},
+      "application": "对固定版本进行前瞻配对，保留失败尝试；不把论文或机构采用视为持续有效的证明。",
+      "limitation": "横截面股票因子研究不能直接给宏观择时指定衰减率；没有持仓数据就不输出拥挤交易结论。"
+    },
+    {
+      "id": "research.blackrock-20261123", "kind": "institutional_view", "publisher": "BlackRock Investment Institute",
+      "authors": "BlackRock Investment Institute",
+      "title": "Inflation: beyond the Mideast energy shock", "published_period": "2026-11-23", "edition": "Weekly commentary",
+      "url": "https://www.blackrock.com/us/individual/literature/market-commentary/weekly-investment-commentary-en-us-20261123-inflation-beyond-the-mideast-energy-shock.pdf",
+      "locator": "第1–2页", "horizon": "2027年度及政策路径",
+      "factor_views": {"inflation": "预计能源压力缓和带动整体通胀回落，但核心服务价格仍有黏性。", "growth": "预计增长放缓但仍具韧性。", "policy": "报告时点认为市场定价的后续加息多于其预期。", "financial": "偏好中短期国债，以控制利率波动暴露。"},
+      "application": "分别核验能源与核心服务价格，比较报告当时的政策预期与随后已保存市场定价。",
+      "limitation": "年度观点不等于未来20日方向；对市场定价的比较以该报告发表时点为准，非机构实际仓位。"
+    },
+    {
+      "id": "research.jpmam-2027-outlook", "kind": "institutional_view", "publisher": "J.P. Morgan Asset Management",
+      "authors": "Market Insights",
+      "title": "Finding Balance in a Moderating Economic Environment", "published_period": "2026-11", "edition": "2027 Investment Outlook，原PDF标注November 2026",
+      "url": "https://am.jpmorgan.com/us/en/asset-management/institutional/insights/market-insights/investment-outlook/",
+      "locator": "Executive summary；Economy；Fixed income", "horizon": "未来四季度至2027年末",
+      "factor_views": {"growth": "财政刺激减弱与AI资本开支增速放慢，增长预计趋缓；就业增长弱与失业率下降可以并存。", "inflation": "预计通胀回落，依赖能源供应改善和关税压力减轻等假设。", "policy": "报告时点预计加息路径比当时期货定价更温和。", "risk": "AI集中暴露及政府、企业融资可能削弱传统股债对冲。"},
+      "application": "劳动供给变化与需求变化分开解释；下一次就业、通胀和资本开支数据检验报告假设。",
+      "limitation": "仅确认到月份的发布日期，不伪造日时刻；以本机实际导入时点起可用，年度预测不作20日标签。"
+    },
+    {
+      "id": "research.gsam-20261202", "kind": "institutional_view", "publisher": "Goldman Sachs Asset Management",
+      "authors": "Goldman Sachs Asset Management",
+      "title": "2027 Investment Outlook: Up and Over", "published_period": "2026-12-02", "edition": "官网新闻稿及展望摘要",
+      "url": "https://am.gs.com/en-cn/institutions/news/press-release/2026/goldman-sachs-asset-management-releases-2027-investment-outlook",
+      "locator": "Raising the risk hurdle；AI financing；Fixed Income", "horizon": "2027年度",
+      "factor_views": {"financial": "高实际收益率提高承担风险所需的回报门槛，融资成本影响企业筛选。", "risk": "AI建设转向更多债务融资，跨资产中可能存在重叠AI暴露。", "growth": "关注基础设施供给瓶颈及AI之外的增长来源。"},
+      "application": "核验融资成本与盈利兑现，区分机会叙事和已保存的公司财务事实。",
+      "limitation": "本系统当前使用名义美债收益率，缺少同口径实时实际收益率；不把名义利率直接当作报告中的实际利率。"
+    },
+    {
+      "id": "research.ubs-20261118", "kind": "institutional_view", "publisher": "UBS Global Wealth Management CIO",
+      "authors": "UBS CIO",
+      "title": "Year Ahead 2027: Sustaining resilience", "published_period": "2026-11-18", "edition": "官网媒体稿及基准、改善和下行情景",
+      "url": "https://www.ubs.com/global/en/media/display-page-ndp/en-20261118-ubs-year-ahead-2027.html",
+      "locator": "Key investment views；Scenarios for the year ahead", "horizon": "2027年度",
+      "factor_views": {"growth": "基准情景为经济与盈利保持韧性、AI投资继续增加。", "inflation": "预计通胀温和回落，同时保留通胀黏性与收益率上升的下行情景。", "risk": "高市场预期、集中度和AI投资现金回报是主要检验条件。", "financial": "较高初始债券收益率提供收益基础，久期和融资风险仍需控制。"},
+      "application": "对照增长韧性与增长放缓的不同侧重，检验通胀黏性、融资成本和AI现金回报。",
+      "limitation": "情景不是发生概率；公开研究观点不能代表全部机构或其实际交易。"
+    }
+  ]
+}

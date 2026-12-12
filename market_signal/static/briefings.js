@@ -1,0 +1,164 @@
+(() => {
+  'use strict';
+  const {node,put,link,button,api,chip,table,details,when}=UI;
+  const base='/v1/research/briefings', path='/history?mode=briefings';
+  const statuses={sent:'飞书已送达',sending:'发送中',rejected:'飞书拒绝',retry_wait:'等待重试',uncertain:'送达待核实',blocked:'未发送',
+    queued:'排队中',running:'生成中',succeeded:'已生成',failed:'生成失败'};
+  const bj=value=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+  const jobPath=job=>path+'&job='+job.job_id;
+
+  function inline(host,content){
+    // Only render the two patterns emitted by our card builder. Model text stays text.
+    const re=/\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/longbridge\.com\/(?:[a-zA-Z-]+\/)?news\/\d+)\)/g;
+    let prev=0;
+    for(const m of content.matchAll(re)){
+      host.append(document.createTextNode(content.slice(prev,m.index)));
+      if(m[1])put(host,'strong',m[1]);
+      else{
+        const a=put(host,'a',m[2]);a.href=m[3];a.target='_blank';a.rel='noopener noreferrer';
+      }
+      prev=m.index+m[0].length;
+    }
+    host.append(document.createTextNode(content.slice(prev)));
+  }
+  function draw(host,payload){
+    const card=payload.card,box=put(host,'article',null,'brief-card');
+    box.setAttribute('aria-label','飞书消息预览');
+    const header=put(box,'header',card.header.title.content);
+    header.dataset.color=card.header.template;
+    const body=put(box,'div',null,'brief-body');
+    for(const x of card.elements){
+      if(x.tag==='hr')put(body,'hr');
+      else if(x.tag==='note')put(body,'small',x.elements[0].content);
+      else if(x.tag==='div'){
+        const p=put(body,'p');
+        inline(p,x.text.content);
+        if(/^\*\*[↑↓⇅…—]/.test(x.text.content))p.className='brief-line';
+      }
+    }
+  }
+  function delivery(receipt){
+    if(!receipt)return '尚未发送';
+    return (statuses[receipt.status]||receipt.status)+' · '+bj(receipt.at)+(receipt.detail==='ok'?'':' · '+receipt.detail);
+  }
+  async function view(ctx){
+    ctx.setTitle('板块情报','研判 / 美股与主题情报');
+    document.getElementById('page-description').textContent='跟踪美股大盘、行业分化与主题催化，预览和推送同一份冻结简报。';
+    const load=p=>api(p,{signal:ctx.signal,force:true});
+    try{
+      const board=await load(base);
+      if(!ctx.alive())return;
+      const wanted=ctx.route.query.get('job');
+      let current=wanted?board.jobs.find(x=>x.job_id===wanted):board.jobs.find(x=>x.revision);
+      if(wanted&&!current){
+        const job=await load('/v1/analysis-jobs/'+wanted);
+        if(job.task?.kind!=='sector-brief')throw Error('任务类型与简报不符');
+        current={job_id:job.id,status:job.status,revision:job.status==='succeeded'?job.result_revision:null,error_code:job.error_code};
+      }
+      const saved=current?.revision?await load(base+'/'+current.revision):null;
+      if(!ctx.alive())return;
+      ctx.root.replaceChildren();
+      const head=put(ctx.root,'div',null,'bar');
+      const strip=put(head,'div',null,'brief-strip');
+      chip(strip,board.enabled?'监测已启用':'监测已停用');
+      chip(strip,board.webhook==='ready'?'飞书已配置':'飞书待配置');
+      chip(strip,'DeepSeek · '+Object.keys(board.topics).length+' 个主题');
+      const actions=put(head,'div',null,'brief-strip');
+      actions.append(button('刷新',ctx.reload));
+      const create=button('生成综合研判',async()=>{
+        const job=await ResearchJobs.submit(base,create,null,'综合研判');
+        if(job&&ctx.alive())ctx.navigate(path+'&job='+job.id);
+      },'button primary');
+      create.disabled=!board.enabled;actions.append(create);
+      const grid=put(ctx.root,'div',null,'brief-grid');
+      const main=put(grid,'div',null,'brief-main'),side=put(grid,'aside',null,'brief-side');
+      if(saved){
+        const r=saved.report,p=saved.preview;
+        const bar=put(main,'div',null,'bar');
+        put(bar,'h2','飞书卡片预览');
+        const send=button('推送到飞书',async()=>{
+          send.disabled=true;
+          try{
+            const response=await api('/v1/research/feishu/push',{method:'POST',body:{revision:saved.revision}});
+            note.textContent=delivery(response);
+            send.disabled=['sent','uncertain','sending'].includes(response.status);
+            if(response.status==='sent')send.textContent='已推送';
+          }catch(e){note.textContent=e.message;send.disabled=false;}
+        },'button');
+        send.disabled=p.expired||p.configuration!=='ready'||['sent','sending','uncertain'].includes(p.receipt?.status);
+        if(p.receipt?.status==='sent')send.textContent='已推送';
+        else if(p.expired)send.textContent='已过推送窗口';
+        bar.append(send);draw(main,p.payload);
+        const note=put(main,'p',delivery(p.receipt)+'　·　时间为北京时区','hint');
+        note.setAttribute('role','status');
+        const ref=details(main,'消息来源和冻结版本 · #'+saved.revision);
+        const cited=new Set(r.analysis.views.flatMap(x=>x.news_ids));
+        ref.append(table(['时间','来源','标题'],r.snapshot.reports.filter(x=>cited.has(x.id)).map(x=>[bj(x.published_at),x.source,x.title])));
+        put(ref,'p','本次输入版本 '+r.input_revision+' · '+r.model+' · '+r.prompt_version,'hint');
+        if(r.snapshot.reports.length){
+          const review=button('交给联合研判独立复核',async()=>{
+            const job=await ResearchJobs.submit('/v1/research/runs',review,null,'消息复核',{operation:'news_impact',brief_revision:saved.revision});
+            if(job&&ctx.alive())ctx.navigate('/history?mode=research&job='+job.id);
+          });ref.append(review);
+        }
+      }else{
+        const empty=put(main,'section',null,'panel');
+        put(empty,'h2',current?statuses[current.status]:'尚无综合研判');
+        put(empty,'p',current?.error_code||'等待定时任务或手动生成一份简报。','hint');
+        if(current?.status==='failed'){
+          const retry=button('重新生成',async()=>{
+            const job=await ResearchJobs.submit('/v1/analysis-jobs/'+current.job_id+'/retry',retry,null,'重试');
+            if(job&&ctx.alive())ctx.navigate(path+'&job='+job.id);
+          });empty.append(retry);
+        }
+      }
+      const timing=put(side,'section',null,'panel');
+      put(timing,'h2','下次推送');
+      put(timing,'p',(board.auto_push?'自动投递已启用':'仅生成简报')+' · 北京时间','hint');
+      for(const item of board.upcoming){
+        const row=put(timing,'div',null,'brief-split');
+        put(row,'span',item.label);put(row,'strong',bj(item.at));
+      }
+      const scan=put(side,'section',null,'panel');
+      put(scan,'h2','新闻覆盖');
+      if(board.scan){
+        put(scan,'p','最近检查 '+bj(board.scan.scanned_at)+' 北京 · 目标间隔 '+board.scan_seconds+' 秒','hint');
+        if(board.scan.stale)put(scan,'p','扫描数据已过期','job-warning');
+        for(const [key,name] of Object.entries(board.topics)){
+          const row=put(scan,'div',null,'brief-split');
+          put(row,'span',name);put(row,'strong',board.scan.failures.includes(key)?'来源暂缺':(board.scan.counts[key]??0)+' 条命中');
+        }
+        put(scan,'p','命中数按单轮搜索统计，跨主题可重复。','hint');
+      }else put(scan,'p','等待首轮采集','hint');
+      const topics=put(ctx.root,'section',null,'panel');
+      put(topics,'h2','主题跟踪');
+      put(topics,'p','按已保存的模型简报统计利好与利空次数，分歧、中性和待核实另计。相同快照合并，不代表上涨概率。','hint');
+      try{
+        const status=await load('/v1/research/sector-news');
+        if(!ctx.alive())return;
+        const periods=['1','7','30'];
+        const score=(k,p)=>{
+          const x=status.history[p].topics[k];
+          return Object.keys(x).length?'利好 '+(x.利好||0)+' · 利空 '+(x.利空||0)+' · 其他 '+((x.分歧||0)+(x.中性||0)+(x.待核实||0)):'—';
+        };
+        topics.append(table(['主题',...periods.map(p=>(p==='1'?'24 小时':p+' 天')+' · '+status.history[p].editions+' 份')],
+          Object.entries(board.topics).map(([k,name])=>[name,...periods.map(p=>score(k,p))])));
+        if(status.limited)put(topics,'p','仅覆盖最近 500 份简报','hint');
+        for(const [k,name] of Object.entries(board.topics)){
+          const rows=status.headlines[k];
+          const area=details(topics,name+' · 24 小时内近期线索 '+rows.length+' 条');
+          if(rows.length)area.append(table(['发布时间（北京）','来源','消息标题'],rows.map(x=>[bj(x.published_at),x.source,x.title])));
+          else put(area,'p','当前没有匹配的已保存标题。','hint');
+        }
+      }catch(e){put(topics,'p','暂时无法读取主题记录。','hint');}
+      const archive=put(side,'section',null,'panel');
+      put(archive,'h2','近期记录');
+      for(const job of board.jobs.slice(0,10)){
+        const row=put(archive,'div',null,'brief-split');
+        row.append(link(job.label+' · '+bj(job.created_at),jobPath(job)));
+        put(row,'span',statuses[job.delivery?.status||job.status]||job.status,'hint');
+      }
+    }catch(e){if(ctx.alive()&&e.name!=='AbortError')UI.error(ctx.root,e.message,ctx.reload);}
+  }
+  window.Briefings={view};
+})();

@@ -1,0 +1,113 @@
+{
+  "model_version": "turning-points/1.0.0",
+  "sectors": [
+    {
+      "name": "半导体",
+      "proxy": "SOXX.US",
+      "market": "SPY.US",
+      "members": ["NVDA.US", "AMD.US", "AVGO.US", "MU.US", "TSM.US"],
+      "targets": ["NVDA.US"],
+      "macro_exposure": 1.0,
+      "basis": "12 月 10 日登记的五只美国上市半导体股研究样本。行业组合以 SOXX 为代理，个股广度剔除自身。"
+    },
+    {
+      "name": "信息技术",
+      "proxy": "XLK.US",
+      "market": "SPY.US",
+      "members": ["AAPL.US", "MSFT.US", "NVDA.US", "AVGO.US", "AMD.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    },
+    {
+      "name": "通信服务",
+      "proxy": "XLC.US",
+      "market": "SPY.US",
+      "members": ["META.US", "GOOGL.US", "APP.US", "DIS.US", "TTWO.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    },
+    {
+      "name": "可选消费",
+      "proxy": "XLY.US",
+      "market": "SPY.US",
+      "members": ["AMZN.US", "TSLA.US", "HD.US", "MCD.US", "TJX.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    },
+    {
+      "name": "必需消费",
+      "proxy": "XLP.US",
+      "market": "SPY.US",
+      "members": ["WMT.US", "COST.US", "PG.US", "KO.US", "PM.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    },
+    {
+      "name": "金融",
+      "proxy": "XLF.US",
+      "market": "SPY.US",
+      "members": ["BRK.B.US", "JPM.US", "V.US", "MA.US", "BAC.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    },
+    {
+      "name": "医疗保健",
+      "proxy": "XLV.US",
+      "market": "SPY.US",
+      "members": ["LLY.US", "JNJ.US", "ABBV.US", "MRK.US", "UNH.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    },
+    {
+      "name": "能源",
+      "proxy": "XLE.US",
+      "market": "SPY.US",
+      "members": ["XOM.US", "CVX.US", "COP.US", "WMB.US", "PSX.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    },
+    {
+      "name": "工业",
+      "proxy": "XLI.US",
+      "market": "SPY.US",
+      "members": ["GE.US", "RTX.US", "CAT.US", "GEV.US", "UNP.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    },
+    {
+      "name": "原材料",
+      "proxy": "XLB.US",
+      "market": "SPY.US",
+      "members": ["LIN.US", "NEM.US", "VMC.US", "ECL.US", "SHW.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    },
+    {
+      "name": "公用事业",
+      "proxy": "XLU.US",
+      "market": "SPY.US",
+      "members": ["NEE.US", "SO.US", "DUK.US", "CEG.US", "AEP.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    },
+    {
+      "name": "房地产",
+      "proxy": "XLRE.US",
+      "market": "SPY.US",
+      "members": ["WELL.US", "PLD.US", "EQIX.US", "AMT.US", "PSA.US"],
+      "targets": [],
+      "macro_exposure": 1.0,
+      "basis": "长桥 ETF 成分披露 20261208，2026-12-10 取数。按权重取五家不同发行人作为等权广度样本。"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "model_version": "research/4.0.0",
+  "peers": {
+    "AAPL.US": "XLK.US",
+    "KO.US": "XLP.US",
+    "NVDA.US": "SOXX.US",
+    "TSLA.US": "XLY.US",
+    "WMT.US": "XLP.US"
+  },
+  "selection_size": 6,
+  "shadow_enabled": true
+}
