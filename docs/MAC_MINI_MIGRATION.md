@@ -7,7 +7,37 @@
 > **给 Mac 上接手的 Codex**  
 > 先读本手册、根目录 AGENTS.md 和 README.md。识别当前处于准备、离线恢复、上线还是回退阶段。先检查现有目录和数据库，不覆盖任何已经存在的目标。用户亲自转移私有文件、完成本机登录和输入凭据。可以在 Mac 先完成环境检查，缺最终包时明确列出缺项。拿到最终包后依次核对完整性、空库恢复、原始数据指纹、归档、行情和服务。Windows 停写确认前不启动第二套采集或任务执行器。任何输出只报告状态和脱敏统计。不得读出密钥、发送消息、操作券商账户或补造历史时点。按第 10 节交付验证结果。
 
-**推荐顺序**　[密钥清单](#config-checklist) → [Mac 试装](#step-1) → [旧机导出](#step-3) → [恢复数据库](#step-4) → [配置与授权](#step-5) → [离线核验](#step-6) → [自启与验收](#step-7) → [维护和回退](#step-9)
+**推荐顺序**　[数据与脚本清单](#data-checklist) → [密钥清单](#config-checklist) → [Mac 试装](#step-1) → [旧机导出](#step-3) → [恢复数据库](#step-4) → [配置与授权](#step-5) → [离线核验](#step-6) → [自启与验收](#step-7) → [维护和回退](#step-9)
+
+<a id="data-checklist"></a>
+
+## 出发前核对数据与数据库脚本
+
+**实际要私下传到 Mac 的业务数据是一个目录、五个文件。** 它在 Windows 项目目录的上一级生成，路径为 `E:\quant\market-signal-transfer-<UTC>\`。目录里的文件必须来自同一次停写导出。两个私有 JSON 和飞书凭据另按[密钥清单](#config-checklist)处理。
+
+| 核对 | 文件 | 用途 |
+|---|---|---|
+| □ | `quant.sql` | 源库 `quant` 的项目表结构和全量表数据。包含评级原文和版本、观测、任务、新闻事实、关注名单、实验登记、验证、模拟账本与投递回执。 |
+| □ | `data.tar.gz` | 整个 `data/` 目录，跳过 Python 缓存。包含 `snapshots/`、`runs/`、`archives/resources/` 的 ZIP 原件、`examples/`、`backtests/` 和存在时的 `current_snapshot.json`。解包后不必再复制一份 data。 |
+| □ | `source.json` | 每张表的行数、内容摘要、下一自增值、排序规则和关键历史记录。 |
+| □ | `GIT_COMMIT` | 生成数据包时的源码提交号。Mac 恢复前按此选择代码版本。 |
+| □ | `SHA256SUMS` | 上述四项的传输校验和。另通过可信渠道核对清单自身的摘要。 |
+
+**随 Git 获取的数据库工具**
+
+| 阶段 | 文件 | 执行方式 |
+|---|---|---|
+| Windows 导出 | [export_mac.py](../export_mac.py) | 按第 3 节停写后执行，保持 MySQL 运行。脚本调用 `mysqldump`，同时打包 data。 |
+| 两端核对 | [dbcheck.py](../dbcheck.py) | 导出和恢复脚本自动调用。第 6 节在首次启动前再次比对。 |
+| Mac 建库与恢复 | [scripts/restore_mac_db.sh](../scripts/restore_mac_db.sh) | 先按第 4 节解出 data，再执行一次。创建 `quantmac` 和专用用户，导入 `quant.sql`，验证后生成数据库连接配置。 |
+| 结构及关联校验 | [db_schema.py](../market_signal/db_schema.py)、[db_migration.py](../market_signal/db_migration.py)、[research_db.py](../market_signal/research_db.py) | 供恢复脚本使用，检查项目表和逻辑引用。 |
+| 建表定义 | [scripts/sql/](../scripts/sql/) | 八份 SQL 均纳入 Git，供校验和新库初始化使用。恢复历史时由 `quant.sql` 建表，不要预先逐个执行这些文件或运行 `db init`。 |
+
+八份建表文件为 `research_v1.sql`、`research_resource.sql`、`research_observation.sql`、`research_events.sql`、`research_jobs.sql`、`research_watchlist.sql`、`rating_history.sql`、`schema_migration.sql`。
+
+**留在 Windows 直至导出成功并完成回退观察**　原 MySQL 库、`work/local_research_runtime.py`、Windows 本机凭据、`config/database.json`、MySQL 客户端和原用户的导出权限。这个本机辅助脚本不在 Git 里，单独克隆仓库无法复原旧机的授权环境。Mac 恢复不依赖它。旧的 `work/db-backups/` 只用于回退，不代替新导出。Mac 的启动包装器和 LaunchAgent 按第 6、7 节生成，不复制 Windows 的 work 目录。
+
+2026-12-12 只读核对时，源库有 19 张 InnoDB 表、60 份评级，14 项逻辑引用检查均无孤立记录。磁盘有两份归档 ZIP。验收时对照最终包的实际内容，不能把这次盘点当作已导出或已恢复的证明。
 
 <a id="config-checklist"></a>
 
