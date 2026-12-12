@@ -26,7 +26,8 @@ class Topic(Contract):
     query:str=Field(min_length=1,max_length=24)
     terms:list[str]=Field(min_length=1,max_length=32)
     symbols:list[str]=Field(min_length=1,max_length=3)
-    companies:list[str]=Field(min_length=1,max_length=8)
+    companies:list[str]=Field(min_length=1,max_length=9)
+    rotating_queries:list[str]=Field(default_factory=list,max_length=8)
 
 
 class Settings(Contract):
@@ -47,6 +48,10 @@ class Settings(Contract):
     def validate_codes(self):
         if len({t.id for t in self.topics})!=len(self.topics):raise ValueError('专题重复')
         for t in self.topics:
+            if any(not (1<=len(k.strip())<=24) for k in t.rotating_queries):
+                raise ValueError('补充搜索词长度无效')
+            if t.id=='agriculture' and (t.symbols!=['MOO.US'] or len(set(t.companies))!=len(t.companies)):
+                raise ValueError('农业股票与期货代理必须分开')
             if not all(re.fullmatch(r'[A-Z][A-Z0-9.\-]{0,14}\.US',s) for s in t.symbols+t.companies):
                 raise ValueError('专题代码不合法')
         return self
@@ -90,7 +95,7 @@ class BriefTask(Contract):
 
 
 def fingerprint(cfg):
-    return sha256(cfg.model_dump_json().encode()).hexdigest()
+    return sha256(cfg.model_dump_json(exclude_defaults=True).encode()).hexdigest()
 
 
 def clean(text,limit):
@@ -121,7 +126,8 @@ def merge(previous,cfg,batches,now):
             failures.append(topic.id)
             continue
         counts[topic.id]=0
-        for row in rows[:20]:
+        batch_ids=set()
+        for row in rows[:40 if topic.rotating_queries else 20]:
             stamp=_timestamp(row.get('time'))
             if not stamp:continue
             at=datetime.fromisoformat(stamp)
@@ -129,15 +135,30 @@ def merge(previous,cfg,batches,now):
             if not title or not now-timedelta(days=7)<=at<=now:continue
             if re.match(r'^(?:[，,。；;、]|[+\-]?\d+(?:\.\d+)?[%％][，,])',title):continue
             if topic.id=='robotics' and '聊天机器人' in title:continue
-            if not any(k.casefold() in title.casefold() for k in topic.terms):continue
+            if topic.id=='agriculture' and re.search('农业银行|农业发展银行|农业和农村发展银行|农业和农村银行|银行家协会|农商行|农业农村厅|农行',title):
+                continue
+            if topic.id=='agriculture' and re.search('任命|人事调整|农业农村部|农业农村局',title) and not re.search(
+                    '单产|库存|减产|受灾|进口|出口|干旱|粮价',title):
+                continue
+            if not any((bool(re.search(r'\b'+re.escape(k)+r's?\b',title,re.I)) if topic.id=='agriculture'
+                        and k.isascii() and k.islower() else k.casefold() in title.casefold()) for k in topic.terms):
+                continue
             if re.search('一周回顾|每周回顾|盘中异动|ETF日报|行情速报|周涨跌|杠杆ETF|今日涨跌',title,re.I):continue
-            counts[topic.id]+=1
             identity=sha256(re.sub(r'[\W_]+','',title.casefold()).encode()).hexdigest()[:16]
+            if identity in batch_ids:continue
+            batch_ids.add(identity)
+            counts[topic.id]+=1
+            confirmed_shock=(topic.id=='agriculture' and bool(re.search(
+                r'下调.{0,12}(?:单产|产量|库存)|(?:玉米|小麦|大豆|作物|粮食).{0,10}(?:绝收|减产|受灾|出口禁令|禁止出口)|'
+                r'(?:干旱|洪水|洪涝|霜冻|热浪).{0,12}(?:损毁|减产|受灾|歉收)',title)))
+            major=(confirmed_shock or any(w in title for w in cfg.important_terms)) and not re.search(
+                r'传闻|传出|据传|网传|疑似|有望|或将|预计|\?|？|目标价|评级|传言|A股|港股|龙虎榜|涨停',title)
+            if topic.id=='agriculture' and re.search('可能|担心|担忧|预警|猜测|预报|展望|或致|或将|恐将|早报',title):
+                major=False
             if identity in items:
                 if topic.id not in items[identity].topics:items[identity].topics.append(topic.id)
+                if major:items[identity].important=True
                 continue
-            major=any(w in title for w in cfg.important_terms) and not re.search(
-                r'传闻|传出|据传|网传|疑似|有望|或将|预计|\?|？|目标价|评级|传言|A股|港股|龙虎榜|涨停',title)
             items[identity]=Article(id=identity,title=title,source=clean(row.get('source_name'),32) or '长桥资讯',
                 published_at=at,first_seen=now,topics=[topic.id],important=major,url=source_link(row.get('url')))
     return Feed(started_at=previous.started_at if previous else now,scanned_at=now,signature=signature,
@@ -145,18 +166,31 @@ def merge(previous,cfg,batches,now):
 
 
 def refresh(cfg):
+    slot=int(datetime.now(timezone.utc).timestamp())//cfg.scan_seconds
     def fetch(topic):
-        try:return topic.id,context_provider().search_news(topic.query)
-        except (ProviderError,ValueError,OSError,RuntimeError):return topic.id,None
+        from time import sleep
+        queries=[topic.query]
+        if topic.rotating_queries:
+            queries.append(topic.rotating_queries[slot%len(topic.rotating_queries)])
+        rows=[]
+        bad=False
+        for query in queries:
+            for attempt in range(2):
+                try:
+                    rows.extend(context_provider().search_news(query)[:20])
+                    break
+                except (ProviderError,ValueError,OSError,RuntimeError):
+                    if attempt:bad=True
+                    else:sleep(2)
+        return topic.id,(rows if rows or not bad else None),bad
     def build(raw):
         with ThreadPoolExecutor(max_workers=2,thread_name_prefix='theme-search') as pool:
-            batches=dict(pool.map(fetch,cfg.topics))
-        for topic in cfg.topics:
-            if batches[topic.id] is None:
-                from time import sleep
-                sleep(2)
-                batches[topic.id]=fetch(topic)[1]
-        return merge(Feed.model_validate(raw) if raw else None,cfg,batches,datetime.now(timezone.utc)).model_dump(mode='json')
+            results=list(pool.map(fetch,cfg.topics))
+        batches={k:rows for k,rows,_ in results}
+        partial={k for k,rows,bad in results if bad and rows}
+        feed=merge(Feed.model_validate(raw) if raw else None,cfg,batches,datetime.now(timezone.utc))
+        feed.failures=sorted(set(feed.failures)|partial)
+        return feed.model_dump(mode='json')
     return update_on_change(FEED,build,Feed,cfg.scan_seconds,lambda x:x['signature']==fingerprint(cfg),
                             source_as_of=lambda row:datetime.fromisoformat(row['scanned_at']),lock_seconds=90)
 

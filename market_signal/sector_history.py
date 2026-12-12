@@ -17,7 +17,8 @@ def measures(reports,now,keys):
             if r.snapshot.period=='alert' and not r.analysis.urgent:continue
             # A human-requested refresh and a scheduled edition can carry the identical input.
             key=(r.snapshot.price_day,r.snapshot.session,tuple(sorted(i['id'] for i in r.snapshot.reports)),
-                 r.snapshot.benchmark['SPY']['pct'],r.snapshot.benchmark['QQQ']['pct'])
+                 r.snapshot.benchmark['SPY']['pct'],r.snapshot.benchmark['QQQ']['pct'],
+                 r.snapshot.revisions.get('agriculture'))
             if key in seen:continue
             seen.add(key)
             count+=1

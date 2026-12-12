@@ -3,6 +3,7 @@
   const {node,put,link,when,api,table,button,chip,ledger,pct,number,details}=UI;
   const url='/v1/research/';
   const labels={strength:'把个股收益拆成市场、行业和公司三部分。',price_check:'在同一价格版本中比较原价与前复权，核对公司行动。',
+    agriculture_review:'只读取指定版本的天气、作物、供需和农业行情。可从板块情报选择农业观测版本。',
     thesis_review:'让模型用原评级的具体证据解释已发生的价格反应，提出可核验的独立反证。迟于原参考收盘的答卷只作历史回看。',
     news_impact:'从冻结新闻、市场和行业证据独立研判，不向模型提供原答案。',
     market_evidence:'选择标的获取一份新快照，或填写已有数据版本直接复用。导入与自动采集分别归档。仅研究，不访问券商账户。',
@@ -80,6 +81,12 @@
       if(missing.length)put(host,'p',missing.join('　'),'job-warning');
     }else if(op==='news_impact'){
       host.append(table(['来源','标题','发布时间'],f.news.map(r=>[r.source,r.title,when(r.published_at)])));
+    }else if(op==='agriculture_review'){
+      put(host,'p','农业观测 #'+packet.question.data_revision+' · '+when(f.as_of)+' · '+f.basis,'hint');
+      host.append(table(['市场代理','名称','涨跌','20 日目标口径'],Object.entries(f.markets)
+        .filter(([,x])=>x.kind!=='company_sample').map(([k,x])=>[k,x.name,pct(x.change_pct),
+          k==='MOO.US'?pp(x.trailing_target_20d):pct(x.trailing_target_20d)])));
+      if(f.limitations.length)put(host,'p',f.limitations.join(' · '),'hint');
     }else if(op==='thesis_review'){
       put(host,'p',f.symbol+' · '+f.original.grade+' 档 · '+f.entry+' 至 '+f.due);
       put(host,'p','原反证　'+f.original.falsifier);
@@ -257,7 +264,8 @@
     put(bar,'h2','研究问题');
     chip(bar,cap.model_version);
     const fields=put(panel,'div',null,'v4-fields');
-    const op=field(fields,'功能',cap.operations,'strength');
+    const agri=ctx.route.query.get('agri');
+    const op=field(fields,'功能',cap.operations,agri?'agriculture_review':'strength');
     const inputs=put(fields,'div',null,'v4-params');
     const help=put(panel,'p',null,'hint');
     const controls=put(panel,'div',null,'bar');
@@ -284,6 +292,7 @@
         params.data_revision=field(inputs,'复用数据版本（可选）',null,null,'number');
       }
       if(key==='thesis_review')params.symbol=field(inputs,'普通股或行业 ETF',null,'AAPL.US');
+      if(key==='agriculture_review')params.data_revision=field(inputs,'农业观测版本',null,agri,'number');
       if(['sector_selection','transmission','thesis_review'].includes(key))params.source_revision=field(inputs,'正式收盘评级版本',null,Object.values(scores?.cohorts.close_revisions||{}).at(-1),'number');
       if(key==='change_review'){
         params.before=field(inputs,'原评级版本',null,last?.official,'number');

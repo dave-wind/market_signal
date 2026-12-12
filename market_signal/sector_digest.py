@@ -18,7 +18,7 @@ from .study import context_provider
 
 OUTPUT=news.VERSION+':report:'
 INPUT=news.VERSION+':input:'
-PROMPT_VERSION='market-digest/1.1'
+PROMPT_VERSION='market-digest/1.2'
 
 
 class Snapshot(Contract):
@@ -47,13 +47,22 @@ class View(Contract):
     news_ids:list[str]=Field(max_length=3)
 
 
+class AgricultureView(View):
+    topic:Literal['agriculture']
+    # Separate path for each futures fund. MOO is benchmarked against SPY.
+    directions:dict[str,Literal['正向','负向','中性','待核实']]
+    evidence_ids:list[Literal['outlook','drought','crop','wasde']]=Field(max_length=4)
+    transmission:str=Field(min_length=6,max_length=110)
+    falsifier:str=Field(min_length=5,max_length=90)
+
+
 class Assessment(Contract):
     model_config=ConfigDict(str_strip_whitespace=True)
     bias:Literal['偏强','震荡','偏弱','分歧','待核实']
     summary:str=Field(min_length=10,max_length=115)
     risk:str=Field(min_length=5,max_length=75)
     watch:str=Field(min_length=5,max_length=82)
-    views:list[View]=Field(min_length=1,max_length=8)
+    views:list[AgricultureView | View]=Field(min_length=1,max_length=8)
     urgent:bool=Field(strict=True)
     lead_id:str|None
 
@@ -156,7 +165,11 @@ def select_articles(feed,cfg,now,task):
     for t in cfg.topics:
         eligible=[r for r in feed.articles if t.id in r.topics and r.published_at<=r.first_seen<=now]
         latest=[r for r in eligible if now-r.published_at<=timedelta(hours=7*24 if task.period=='weekly' else 24)]
-        key=lambda r:(r.id in ids,r.important,r.published_at)
+        def key(r):
+            # For agriculture, prioritize crop-specific signals over generic industry stories.
+            crop=t.id=='agriculture' and bool(re.search(
+                'USDA|WASDE|玉米|大豆|美豆|小麦|冬麦|春麦|化肥|单产|作物|干旱|霜冻|热浪|洪涝',r.title,re.I))
+            return r.id in ids,r.important,crop,r.published_at
         for r in sorted(latest,key=key,reverse=True)[:4]:chosen[r.id]=r
         topics[t.id]=dict(name=t.name,companies=t.companies,
             matched_24h=sum(now-r.published_at<=timedelta(hours=24) for r in eligible),
@@ -227,6 +240,9 @@ def freeze(cfg,task):
         raise ResourceUnavailable('市场基准行情暂缺，等待刷新')
     topics,articles=select_articles(feed,cfg,now,task)
     for name,row in topics.items():row['price']=observations[name]
+    if 'agriculture' in topics:
+        from .agriculture import briefing
+        topics['agriculture']['agri']=briefing(now,day,session,refs,gaps)
     gaps.extend(topics[t]['name']+' 新闻源暂缺' for t in feed.failures)
     gaps.extend(t['name']+' 行情暂缺' for t in observations.values() if t['pct'] is None)
     macro=macro_input(now,day,refs,gaps)
@@ -240,6 +256,27 @@ INSTRUCTIONS="""面向看美股的中文读者写一份能在手机直接读完�
 逐个覆盖 topics 的每个键恰好一次，topic 写键，解释实际传导路径和风险，affected 只填本主题 companies 中 0 至 2 个代码。每项 news_ids 最多引用三条本主题真实标题的 id，只选与美股有实质关联的消息，境外同行不能直接等同美股受益。无直接新闻可按价格描述，标为中性、分歧或待核实并留空引用，不可强判利好利空。消息与价格背离要点明。lead_id 选影响最大且已引用的一条，无则 null。只有 period 是 alert 且 triggers 中确有新发布、直接相关、影响重大的事实时 urgent 才可为 true，此时 lead_id 必须引用该触发。来源冲突、传闻、陈旧评论不得发快讯。"""
 
 
+AGRI_INSTRUCTIONS="""
+农业与极端气候专题必须返回 AgricultureView，其他主题沿用 View。agriculture 的 bias 只指农业企业链条的消息影响，利好利空仍须引用本专题标题。用 agri.evidence 中确切可用的来源键填 evidence_ids。outlook 为 NOAA 州级 6–10 和 8–14 天相对常年类别，A/N/B 分别偏高或多、正常、偏低或少。偏暖不等同极端高温，预报不证明已发生灾害。两期滚动展望有效日期不同。drought 为各州全境 D2 及以上面积比例，不能当作农田受灾比例。crop 为 USDA 生长期周报，季末或缺失不可假定长势。wasde 为美国分品种同市场年度供需预测，分开判断用量和产量变化。
+transmission 写清天气影响哪个州、作物和阶段，库存或需求能否缓冲，区分商品涨价与农企利润，考虑饲料成本和食品通胀的条件影响，缺依据保留假设。falsifier 给出一条能改变判断的可观察条件。directions 必须包含 MOO.US、DBA.US、CORN.US、SOYB.US、WEAT.US 五项。评价从答卷入库后首个常规收盘起未来 20 个交易日，MOO 相对 SPY，其他四项按各自基金绝对表现，保留换月影响，不可当现货或直接等同作物产量。缺可用报价或无对应证据填待核实。无明确倾向填中性。不可用天气预报单独推断减产、企业获利或政策走向。"""
+
+
+def validate_agriculture(view,sample):
+    from .agriculture import FUNDS
+    if not isinstance(view,AgricultureView) or set(view.directions)!=set(FUNDS):
+        raise ValueError('农业需逐一覆盖企业 ETF 和四个农产品期货基金')
+    ids=set(view.evidence_ids)
+    if len(ids)!=len(view.evidence_ids) or not ids<=sample['evidence'].keys():
+        raise ValueError('农业来源未冻结、重复或已失效')
+    for code,value in view.directions.items():
+        if value=='待核实':continue
+        price=sample['markets'].get(code,{})
+        if price.get('status')!='available' or price.get('change_pct') is None:
+            raise ValueError('缺少报价的农业产品必须标为待核实')
+        if value!='中性' and not (view.news_ids or ids-{'outlook'}):
+            raise ValueError('单一天气展望或价格不足以作出农业方向判断')
+
+
 def contract(snapshot):
     refs={row['id']:row['topics'] for row in snapshot.reports}
     class Validated(Assessment):
@@ -249,6 +286,8 @@ def contract(snapshot):
                 raise ValueError('主题有遗漏或重复')
             used=set()
             for v in self.views:
+                if v.topic=='agriculture':
+                    validate_agriculture(v,snapshot.topics[v.topic]['agri'])
                 if any(v.topic not in refs.get(i,[]) for i in v.news_ids):raise ValueError('引用不属于该主题')
                 if not set(v.affected)<=set(snapshot.topics[v.topic]['companies']):raise ValueError('影响对象超出名单')
                 if not v.news_ids and v.bias in ('利好','利空'):raise ValueError('明确消息方向必须引用对应原稿')
@@ -286,8 +325,9 @@ def publish(task,progress):
         packet=snapshot.model_dump(mode='json',exclude={'revisions'})
         packet['reports']=[{k:r[k] for k in ('id','title','source','published_at','topics')} for r in snapshot.reports]
         progress('ai',55,'DeepSeek 分析板块影响、市场分歧与观察条件')
-        engine,answer=validated_json(deepseek_json,agent,INSTRUCTIONS,_serialize(packet),
-                                      contract(snapshot),3300,'美股综合简报')
+        instructions=INSTRUCTIONS+(AGRI_INSTRUCTIONS if 'agriculture' in snapshot.topics else '')
+        engine,answer=validated_json(deepseek_json,agent,instructions,_serialize(packet),
+                                      contract(snapshot),3900 if 'agriculture' in snapshot.topics else 3300,'美股综合简报')
         live()
         progress('validation',90,'核对覆盖、时点和消息来源')
         response=answer.model_dump(mode='json')

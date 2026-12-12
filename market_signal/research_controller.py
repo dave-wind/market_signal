@@ -467,6 +467,19 @@ def sector_briefings():
     return sector_schedule.status()
 
 
+@router.get('/research/agriculture')
+def agriculture_evidence(revision:int|None=Query(None,gt=0)):
+    from .agriculture import read
+    try:return read(revision)
+    except (LookupError,price_quality.ResourceNotFound) as exc:raise HTTPException(404,'暂无对应农业观测') from exc
+
+
+@router.get('/research/agriculture/validation')
+def agriculture_validation():
+    from .agri_validation import board
+    return board()
+
+
 @router.get('/research/sector-news')
 def sector_news_digest():
     from .sector_history import dashboard

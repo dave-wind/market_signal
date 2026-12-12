@@ -23,7 +23,7 @@ def main():
     commands.add_parser('longbridge-setup',help='Configure local read-only OpenAPI market data using masked prompts')
     p=commands.add_parser('research',help='Use the same local research capabilities as the web interface')
     p.add_argument('action',choices=['capabilities','runtime','analyze','prepare','run','job','result','cohorts','claim','submit','history','price-rechecks','paper-comparison',
-                                    'opportunities','diagnostics','briefings','briefing','generate-briefing','preview-feishu','push-feishu',
+                                    'opportunities','diagnostics','agriculture','agri-validation','briefings','briefing','generate-briefing','preview-feishu','push-feishu',
                                     'data-status','data-quotes','data-collect','data-import','data-read','paper-import','paper-read'])
     p.add_argument('--symbol',action='append',help='Use exchange-qualified symbols such as NVDA.US or 700.HK')
     p.add_argument('--derivatives',action='store_true',help='Check one listed option for market data permission')

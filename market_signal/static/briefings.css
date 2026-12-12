@@ -3,6 +3,25 @@
 .brief-split{justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line-2);font-size:14px}
 .brief-split:last-child{border:0}
 .brief-main,.brief-side{min-width:0}
+.agri-panel .agri-markets,.agri-facts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;overflow:hidden;border:1px solid var(--line);background:var(--line);border-radius:12px}
+.agri-fund,.agri-facts>div{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:14px;background:var(--paper);font-size:13px}
+.agri-fund:first-child{background:var(--wash)}
+.agri-fund strong{font-size:21px;font-variant-numeric:tabular-nums}
+.agri-fund strong[data-dir="up"]{color:var(--up)}
+.agri-fund strong[data-dir="down"]{color:var(--down)}
+.agri-panel small,.agri-facts span{color:var(--muted);font-size:12px}
+.agri-panel .agri-facts{grid-template-columns:1fr 1fr 1.6fr;margin:15px 0}
+.agri-facts strong{font-size:16px}
+.agri-panel .evidence{margin:10px 0 0;padding:12px 16px}
+.agri-panel .evidence[open] summary{margin-bottom:12px}
+.agri-latest:not(:empty){border-left:3px solid var(--brand);background:var(--wash);padding:12px 15px;margin:12px 0;border-radius:0 10px 10px 0}
+.agri-latest .hint{color:var(--ink-2);margin-bottom:0}
+@media(max-width:800px){
+ .agri-panel .agri-markets,.agri-panel .agri-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .agri-fund:first-child,.agri-facts>div:last-child{grid-column:1/-1}
+ .agri-fund,.agri-facts>div{padding:12px}
+ .agri-panel .evidence{padding:10px}
+}
 .brief-card{border:1px solid #dce1eb;border-radius:14px;overflow:hidden;background:var(--paper);color:#222936;box-shadow:0 3px 12px #14223d05}
 .brief-card header{background:#e2eeff;color:#1456c0;padding:16px 22px;font-size:17px;font-weight:650}
 .brief-card header[data-color=red]{color:#ab322e;background:#ffe9e6}

@@ -154,6 +154,20 @@ def card(report,revision,keyword='美股研判'):
         summary=f"**{MARK[v.bias]} {text(t['name'])} · {v.bias}**　{move}"
         if names:summary+='　关注 '+names
         block(summary+'\n'+text(v.reason))
+        if k=='agriculture' and hasattr(v,'directions'):
+            ag=t['agri']
+            def item(symbol,label):
+                value=ag['markets'].get(symbol,{}).get('change_pct')
+                return label+' '+pct(value)
+            note('农产品期货基金　'+' · '.join(item(sym,name) for sym,name in [
+                ('DBA.US','综合'),('CORN.US','玉米'),('SOYB.US','大豆'),('WEAT.US','小麦')]))
+            block('**农业传导**　'+text(v.transmission)+'\n复核条件　'+text(v.falsifier))
+            note('20 日研判　'+' · '.join(label+' '+v.directions[code] for code,label in [
+                ('MOO.US','MOO 相对 SPY'),('DBA.US','综合'),('CORN.US','玉米'),('SOYB.US','大豆'),('WEAT.US','小麦')]))
+            labels={'outlook':'NOAA 展望','drought':'美国干旱监测','crop':'USDA 长势','wasde':'USDA 供需'}
+            if v.evidence_ids:
+                note('农业依据　'+' · '.join(labels[i]+' '+ag['evidence'][i]['source_date'][:7 if i=='wasde' else 10]
+                                         for i in v.evidence_ids))
     rule()
     block('**风险**　'+text(a.risk)+'\n**下一步**　'+text(a.watch))
     future=[r for r in s.upcoming if datetime.fromisoformat(r['at'])>report.created_at]

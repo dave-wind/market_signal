@@ -18,6 +18,7 @@ def run(args):
            'data-status':'market-data/status','data-quotes':'market-data/quotes','data-collect':'market-data/snapshots',
            'data-read':'market-data/snapshots/'+str(args.revision),'data-import':'market-data/import',
            'briefings':'research/briefings','briefing':'research/briefings/'+str(args.revision),
+           'agriculture':'research/agriculture','agri-validation':'research/agriculture/validation',
            'generate-briefing':'research/briefings','preview-feishu':'research/feishu/push','push-feishu':'research/feishu/push',
            'history':'research/runs','price-rechecks':'research/price-rechecks','paper-comparison':'research/paper-comparison',
            'cohorts':'research/validation/cohorts','opportunities':'research/validation/opportunities',
@@ -28,7 +29,7 @@ def run(args):
         if not args.input:raise ValueError('需要 --input 指定 JSON 文件或 -')
         payload=json.loads(sys.stdin.buffer.read() if args.input=='-' else Path(args.input).read_bytes())
     params={'expected_id':args.expected_id} if action=='run' and args.expected_id else {}
-    if action in ('cohorts','opportunities','diagnostics') and args.revision is not None:
+    if action in ('cohorts','opportunities','diagnostics','agriculture') and args.revision is not None:
         params['revision']=args.revision
     if action=='opportunities' and getattr(args,'registration_revision',None) is not None:
         params['registration_revision']=args.registration_revision

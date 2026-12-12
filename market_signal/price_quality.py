@@ -207,6 +207,9 @@ def scope():
     try:
         cfg=sector_settings()
         proxies={s for item in cfg.topics for s in item.symbols} if cfg.enabled else set()
+        if cfg.enabled and any(item.id=='agriculture' for item in cfg.topics):
+            from .agriculture import FUNDS
+            proxies.update(FUNDS)
     except (OSError,ValueError):
         proxies=set()  # An optional briefing config cannot stop core price collection.
     return set(sectors) | proxies | set(SYMBOLS) | set(MACRO_PROXIES) | set(evidence) | {row.symbol for row in list_followed()}

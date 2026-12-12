@@ -70,12 +70,19 @@
         if(job&&ctx.alive())ctx.navigate(path+'&job='+job.id);
       },'button primary');
       create.disabled=!board.enabled;actions.append(create);
+      const agriculturePin=saved?.report?.snapshot?.revisions?.agriculture;
+      if((!wanted&&board.topics.agriculture)||(wanted&&agriculturePin)){
+        const box=put(ctx.root,'section',null,'panel agri-panel');
+        AgriEvidence.mount(ctx,box,wanted?agriculturePin:null);
+      }
       const grid=put(ctx.root,'div',null,'brief-grid');
       const main=put(grid,'div',null,'brief-main'),side=put(grid,'aside',null,'brief-side');
       if(saved){
         const r=saved.report,p=saved.preview;
         const bar=put(main,'div',null,'bar');
         put(bar,'h2','飞书卡片预览');
+        if(board.topics.agriculture&&!r.snapshot.topics?.agriculture)
+          put(main,'p','这份历史简报生成时尚未纳入农业专题，保留原始内容。','hint');
         const send=button('推送到飞书',async()=>{
           send.disabled=true;
           try{
@@ -126,7 +133,8 @@
         if(board.scan.stale)put(scan,'p','扫描数据已过期','job-warning');
         for(const [key,name] of Object.entries(board.topics)){
           const row=put(scan,'div',null,'brief-split');
-          put(row,'span',name);put(row,'strong',board.scan.failures.includes(key)?'来源暂缺':(board.scan.counts[key]??0)+' 条命中');
+          const count=board.scan.counts[key];
+          put(row,'span',name);put(row,'strong',count==null?'来源暂缺':count+' 条命中'+(board.scan.failures.includes(key)?' · 覆盖不全':''));
         }
         put(scan,'p','命中数按单轮搜索统计，跨主题可重复。','hint');
       }else put(scan,'p','等待首轮采集','hint');
@@ -138,14 +146,14 @@
         if(!ctx.alive())return;
         const periods=['1','7','30'];
         const score=(k,p)=>{
-          const x=status.history[p].topics[k];
+          const x=status.history[p].topics[k]||{};
           return Object.keys(x).length?'利好 '+(x.利好||0)+' · 利空 '+(x.利空||0)+' · 其他 '+((x.分歧||0)+(x.中性||0)+(x.待核实||0)):'—';
         };
         topics.append(table(['主题',...periods.map(p=>(p==='1'?'24 小时':p+' 天')+' · '+status.history[p].editions+' 份')],
           Object.entries(board.topics).map(([k,name])=>[name,...periods.map(p=>score(k,p))])));
         if(status.limited)put(topics,'p','仅覆盖最近 500 份简报','hint');
         for(const [k,name] of Object.entries(board.topics)){
-          const rows=status.headlines[k];
+          const rows=status.headlines[k]||[];
           const area=details(topics,name+' · 24 小时内近期线索 '+rows.length+' 条');
           if(rows.length)area.append(table(['发布时间（北京）','来源','消息标题'],rows.map(x=>[bj(x.published_at),x.source,x.title])));
           else put(area,'p','当前没有匹配的已保存标题。','hint');

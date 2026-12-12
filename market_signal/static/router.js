@@ -42,6 +42,7 @@
     if(section==='market'&&['sector','crypto','stock'].includes(url.searchParams.get('scope')))query.set('scope',url.searchParams.get('scope'));
     if (section === 'review' && url.searchParams.has('edition')) query.set('edition',url.searchParams.get('edition'));
     if(section==='history'){
+      if(url.searchParams.get('mode')==='research'&&/^[1-9]\d*$/.test(url.searchParams.get('agri')))query.set('agri',url.searchParams.get('agri'));
       for(const key of ['symbol','date','revision','days','end','model','scope','mode','replay_days','event','year'])if(url.searchParams.has(key))query.set(key,url.searchParams.get(key));
       if(query.has('symbol'))query.set('symbol',query.get('symbol').toUpperCase()==='US_MARKET'?'US_MARKET':symbol(query.get('symbol')));
       if(query.has('days')&&!['7','30','90','180'].includes(query.get('days')))query.delete('days');

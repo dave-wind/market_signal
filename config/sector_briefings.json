@@ -132,6 +132,64 @@
         "IBIT.US",
         "ETHA.US"
       ]
+    },
+    {
+      "id": "agriculture",
+      "name": "农业与极端气候",
+      "query": "农产品",
+      "rotating_queries": [
+        "玉米",
+        "大豆",
+        "小麦",
+        "农业",
+        "干旱",
+        "化肥"
+      ],
+      "terms": [
+        "农业",
+        "农产品",
+        "粮食",
+        "谷物",
+        "玉米",
+        "大豆",
+        "小麦",
+        "冬麦",
+        "春麦",
+        "饲料",
+        "化肥",
+        "钾肥",
+        "氮肥",
+        "农机",
+        "灌溉",
+        "农作物",
+        "美豆",
+        "作物",
+        "粮价",
+        "USDA",
+        "WASDE",
+        "干旱",
+        "洪涝",
+        "热浪",
+        "霜冻",
+        "soybean",
+        "corn",
+        "wheat",
+        "drought"
+      ],
+      "symbols": [
+        "MOO.US"
+      ],
+      "companies": [
+        "NTR.US",
+        "MOS.US",
+        "CF.US",
+        "CTVA.US",
+        "VYLR.US",
+        "DE.US",
+        "ADM.US",
+        "VMI.US",
+        "TSN.US"
+      ]
     }
   ],
   "important_terms": [

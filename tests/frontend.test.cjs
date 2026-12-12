@@ -387,10 +387,25 @@ function harness(initial='/market',override){
       forward(){if(index+1<stack.length){location=new URL(stack[++index].path);events.popstate({state:stack[index].state});}}}}
   ;Object.defineProperty(context,'location',{get:()=>location});context.window=context;
   vm.createContext(context);
-  for(const file of ['ui.js','router.js','jobs.js','research-runs.js','briefings.js','macro-assessment.js','research-evidence.js','public-research.js','archive-views.js','rating-history.js','live-quotes.js','turning-views.js','rating-views.js','crypto.js','calendar.js','review.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../market_signal/static',file),'utf8'),context,{filename:file});
+  for(const file of ['ui.js','router.js','jobs.js','research-runs.js','agriculture.js','briefings.js','macro-assessment.js','research-evidence.js','public-research.js','archive-views.js','rating-history.js','live-quotes.js','turning-views.js','rating-views.js','crypto.js','calendar.js','review.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../market_signal/static',file),'utf8'),context,{filename:file});
   function click(target){const anchor=typeof target==='string'?new Element('a'):target;if(typeof target==='string'){anchor.href=target;anchor.dataset.route='';}document.events.click({target:anchor,button:0,preventDefault(){this.defaultPrevented=true;}});}
   return {context,ids,calls,timers,click,document,view:()=>ids.view.textContent,controls:()=>descendants(ids.view)};
 }
+
+test('agriculture dashboard separates crop proxies, missing sources and empty future results',async()=>{
+  const markets=Object.fromEntries(['MOO','DBA','SOYB','CORN','WEAT'].map(k=>[k+'.US',{
+    status:k==='WEAT'?'missing':'available',name:k,last:10,change_pct:-.5,basis:'quote'}]));
+  const app=harness('/history?mode=briefings',url=>{
+    if(url==='/v1/research/briefings')return {enabled:true,topics:{agriculture:'农业与极端气候'},upcoming:[],jobs:[]};
+    if(url==='/v1/research/agriculture')return {markets,revision:12,price_day:'2026-12-11',session:'last_regular_close',
+      funds_available:4,observed_at:'2026-12-11T23:00:00Z',states:{},releases:{},coverage:{outlook:'missing',crop:'season_ended'}};
+    if(url==='/v1/research/agriculture/validation')return {dates:0};
+    if(url==='/v1/research/sector-news')return {headlines:{},history:Object.fromEntries([1,7,30].map(k=>[k,{topics:{},editions:0}]))};
+  });
+  await settle();
+  for(const x of [/农业与极端气候/,/行情覆盖 4\/5/,/不参与判断/,/生长季结束/,/尚无合格答卷/])assert.match(app.view(),x);
+  assert.ok(app.calls.every(x=>x.method==='GET'));
+});
 
 test('web research previews and submits the same version with the server-selected provider',async()=>{
   const requests=[],id='b'.repeat(32);

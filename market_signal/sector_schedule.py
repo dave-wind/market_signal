@@ -115,11 +115,27 @@ def reconcile(cfg,now):
 
 
 def collect_loop(stop):
+    from concurrent.futures import ThreadPoolExecutor
+    from . import agriculture
+    with ThreadPoolExecutor(max_workers=1,thread_name_prefix='agri-read') as pool:
+        _collect(stop,pool,agriculture)
+
+
+def _collect(stop,pool,agriculture):
     scan_at=0.0
+    agriculture_at=0.0
+    pending=None
     while not stop.is_set():
         try:
+            if pending is not None and pending.done():
+                if pending.exception():log.warning('Agriculture coverage deferred (%s)',type(pending.exception()).__name__)
+                pending=None
             cfg=news.settings()
             if cfg.enabled:
+                topic=next((t for t in cfg.topics if t.id==agriculture.TOPIC),None)
+                if topic and pending is None and monotonic()>=agriculture_at:
+                    pending=pool.submit(agriculture.refresh,topic)
+                    agriculture_at=monotonic()+cfg.scan_seconds
                 if monotonic()>=scan_at:
                     scan_at=monotonic()+cfg.scan_seconds
                     try:news.refresh(cfg)

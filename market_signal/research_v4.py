@@ -107,15 +107,22 @@ class MarketEvidence(Contract):
     data_revision: Revision
 
 
-Question = Annotated[Strength | PriceCheck | ChangeReview | MarketRisk | PortfolioReview | SectorSelection | Transmission | NewsImpact | MarketEvidence | ThesisReview,
+class AgricultureReview(Contract):
+    operation: Literal['agriculture_review']
+    data_revision: Revision
+
+
+Question = Annotated[Strength | PriceCheck | ChangeReview | MarketRisk | PortfolioReview | SectorSelection | Transmission | NewsImpact | MarketEvidence | ThesisReview | AgricultureReview,
                      Field(discriminator='operation')]
 QUESTIONS = TypeAdapter(Question)
 NAMES = {'strength':'个股与行业归因','transmission':'宏观到公司传导','price_check':'原价与复权核对','change_review':'两版判断比较',
+         'agriculture_review':'农业气候与供需复核',
          'thesis_review':'观点复核与结构化反证',
          'news_impact':'主题消息独立复核',
          'market_evidence':'市场数据交叉研判',
          'market_risk':'市场风险与时点','portfolio_review':'模拟组合风险','sector_selection':'行业同覆盖对照'}
 REQUIRED = {'strength':('stock_minus_spy_pp','stock_minus_peer_pp'), 'price_check':('raw_pct','forward_pct'),
+            'agriculture_review':('markets','evidence','coverage'),
             'thesis_review':('original','prices','evidence'),
             'news_impact':('news','benchmark','topics'),
             'market_evidence':('observations','limitations'),
@@ -125,6 +132,9 @@ REQUIRED = {'strength':('stock_minus_spy_pp','stock_minus_peer_pp'), 'price_chec
             'portfolio_review':('variance_contribution','beta_spy'),
             'sector_selection':('sectors','macro')}
 GOALS = {
+    'agriculture_review':'分析美国五州的相对常年气候展望、干旱和美国作物供需。分清天气、产量及需求带来的库存变化。'
+                        '缺少当季生长数据不推断已经减产。区分商品基金换月与现货、上游与下游企业。'
+                        '区分已反映的价格和未来条件影响，指出下一步需要的公开数据和反证。仅针对原观测日期。',
     'thesis_review':'独立复核原判断。先解释已发生的价格反应，再说明未来仍可验证的行业或公司传导。'
                     '用 fact_ids 指向 evidence 中实际使用的精确编号。保留相反解释。提出一条独立反证，'
                     '仅在有依据时使用本标的相对 SPY 的严格收益门槛。跑输填负数和 lt，跑赢填正数和 gt。'
@@ -229,7 +239,8 @@ class Result(Contract):
 
 def capabilities():
     return dict(model_version=VERSION,operations=NAMES,request_schema=QUESTIONS.json_schema(),
-                operation_versions={'thesis_review':'thesis-review/4.1.0','change_review':'change-review/4.1.0'},
+                operation_versions={'thesis_review':'thesis-review/4.1.0','change_review':'change-review/4.1.0',
+                                    'agriculture_review':'agriculture/1.1'},
                 response_schemas={'analysis':Judgment.model_json_schema(),'sector_selection':Selection.model_json_schema(),
                                   'thesis_review':ThesisJudgment.model_json_schema(),
                                   'market_evidence':MarketJudgment.model_json_schema()},
@@ -514,6 +525,9 @@ def market_risk(board,refs):
 
 
 def compute(q):
+    if isinstance(q,AgricultureReview):
+        from .agriculture import research_input
+        return research_input(q.data_revision)
     if isinstance(q,MarketEvidence):
         from .market_evidence import read,Evidence,model_facts
         rid,_,raw=read(q.data_revision)

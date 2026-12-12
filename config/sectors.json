@@ -1,7 +1,15 @@
 {
-  "universe_version": "us-theme-proxies/1.0",
+  "universe_version": "us-theme-proxies/1.1",
   "benchmark": "SPY.US",
   "themes": [
+    {
+      "id": "agriculture",
+      "name": "农业产业链",
+      "kind": "etf_proxy",
+      "symbols": ["MOO.US"],
+      "scope": "全球农业企业股票 ETF，覆盖农业投入、设备与食品生产。农产品期货基金和美国天气资料在板块情报中单列。",
+      "source_urls": ["https://www.vaneck.com/us/en/investments/agribusiness-etf-moo/"]
+    },
     {
       "id": "ai_compute",
       "name": "AI 算力",
