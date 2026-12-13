@@ -14,7 +14,8 @@ from .feishu_app import AppError, MESSAGE_ID
 from .market_context import ROOT
 from .resource_store import ResourceUnavailable
 
-POLL_SECONDS = 300
+POLL_SECONDS = 10
+ACTIVE_SECONDS = 3
 MAX_AGE = timedelta(minutes=30)
 STATE = ROOT / 'work/feishu-questions.json'
 log = logging.getLogger('market_signal.feishu')
@@ -90,13 +91,14 @@ def status(bot):
     current = saved.get('state', 'starting')
     if saved.get('checked_at') and datetime.now(timezone.utc) - datetime.fromisoformat(
         saved['checked_at']
-    ) > timedelta(seconds=POLL_SECONDS * 2):
+    ) > timedelta(seconds=max(60, saved.get('interval', POLL_SECONDS) * 2)):
         current = 'stale'
     return dict(
-        interval_seconds=POLL_SECONDS,
+        interval_seconds=saved.get('interval', POLL_SECONDS),
         state=current,
         checked_at=saved.get('checked_at'),
         answered=saved.get('answered', 0),
+        last_answered_at=saved.get('last_answered_at'),
     )
 
 
@@ -121,6 +123,7 @@ def poll(bot, stop):
         through=saved.get('through', first),
         checked_at=now.isoformat(),
         answered=0,
+        last_answered_at=saved.get('last_answered_at'),
         state='ok',
     )
     retry = False
@@ -143,8 +146,11 @@ def poll(bot, stop):
                 receipt = push.receipt(push.question_key(app, mid))
                 if receipt and receipt.status not in ('retry_wait', 'sending'):
                     continue
+                if receipt and receipt.retry_at and receipt.retry_at > now:
+                    retry = True
+                    continue
                 try:
-                    payload = answer(query)
+                    payload = answer(query, app=app)
                 except (ResourceUnavailable, LookupError, ValueError, TypeError):
                     payload = card('Dave 查询', ['暂时没有可核验的资料，请稍后再查。'])
                 except Exception as exc:
@@ -156,6 +162,7 @@ def poll(bot, stop):
                 )
                 if result['status'] == 'sent':
                     state['answered'] += 1
+                    state['last_answered_at'] = datetime.now(timezone.utc).isoformat()
                 else:
                     state['state'] = result['detail']
                     retry |= result['status'] == 'retry_wait'
@@ -168,16 +175,26 @@ def poll(bot, stop):
     except Exception as exc:
         state['state'] = 'poll_failed'
         log.warning('Feishu question poll deferred (%s)', type(exc).__name__)
+    if state['state'] != 'ok':
+        state['interval'] = min(300, max(30, saved.get('interval', POLL_SECONDS) * 2))
+    elif state['last_answered_at'] and now - datetime.fromisoformat(
+        state['last_answered_at']
+    ) < timedelta(minutes=2):
+        state['interval'] = ACTIVE_SECONDS
+    else:
+        state['interval'] = POLL_SECONDS
     _save(state)
+    return state['interval']
 
 
 def collect_loop(stop):
     while not stop.is_set():
         started = monotonic()
+        delay = POLL_SECONDS
         try:
             bot, _ = push.local_bot()
             if bot.dave_enabled and bot.app:
-                poll(bot, stop)
+                delay = poll(bot, stop) or POLL_SECONDS
         except Exception as exc:
             log.warning('Feishu question service unavailable (%s)', type(exc).__name__)
-        stop.wait(max(1.0, POLL_SECONDS - (monotonic() - started)))
+        stop.wait(max(1.0, delay - (monotonic() - started)))

@@ -7,7 +7,9 @@ from . import feishu_push as push, ratings, sector_news
 from .resource_store import committed_resource, ResourceUnavailable
 
 HELP = [
-    '直接在群里选择 @dave 提问，每 5 分钟检查一次。只发 @dave 可以再看这个菜单。',
+    '直接在群里选择 @dave 提问，通常每 10 秒检查，连续提问时每 3 秒检查。只发 @dave 可以再看这个菜单。',
+    '评级矩阵 · 近 10 天行业评级、最近 5 个交易日的个股评级、苹果和特斯拉近两周评级变化。点开图片可放大。',
+    '涨跌曲线 · 苹果和特斯拉近 20 个交易日走势。按同一组已核验的收盘价比较。',
     '市场与行情 · 最近大盘怎么样？美股什么时候开盘？NVDA 现在多少钱？',
     '个股与风险 · 苹果和特斯拉谁更强？英伟达的财报和估值？TSLA 短线趋势、评级历史、反证条件？',
     '行业与事件 · 哪些板块强？半导体新闻、AI 算力、电力能源、机器人、加密资产、农业天气。',
@@ -479,28 +481,33 @@ def _special(query):
         )
 
 
-def answer(query):
+def answer(query, *, app=None):
     """Keep a compound question in a single reply without echoing the group text."""
     questions = [q.strip() for q in re.split(r'[？?；;\n]+', query) if q.strip()]
     if len(questions) < 2:
-        return _one(questions[0] if questions else '')
+        return _one(questions[0] if questions else '', app=app)
     if len(questions) > 3:
         return menu('请把问题分成几条，每条最多三个问题。')
-    lines = []
+    combined = card('Dave 研究问答', [])
+    parts = combined['card']['elements']
     for number, part in enumerate(questions, 1):
         try:
-            block = _one(part)['card']
-            lines.append(f'{number}. ' + block['header']['title']['content'].split('｜')[-1])
-            values = [element['text']['content'] for element in block['elements']]
+            block = _one(part, app=app)['card']
+            title = f'{number}. ' + block['header']['title']['content'].split('｜')[-1]
+            parts.extend(card('', [title])['card']['elements'])
+            parts.extend(element for element in block['elements'] if element['tag'] == 'img')
+            values = [
+                element['text']['content'] for element in block['elements'] if element['tag'] == 'div'
+            ]
             if len(values) > 6:
                 values = [*values[:4], '单独提问可查看完整清单。', values[-1]]
-            lines.extend(v[:210] for v in values)
+            parts.extend(card('', [v[:180] for v in values])['card']['elements'])
         except (LookupError, ValueError, ResourceUnavailable):
-            lines.append(f'{number}. 暂时没有可核验的资料。')
-    return card('Dave 研究问答', lines)
+            parts.extend(card('', [f'{number}. 暂时没有可核验的资料。'])['card']['elements'])
+    return combined
 
 
-def _one(query):
+def _one(query, *, app=None):
     """Only fixed readers are callable, with bounded symbols and dates."""
     query = query.strip()
     if not query or re.search(
@@ -528,6 +535,23 @@ def _one(query):
         return menu('一次最多查询 5 个代码，请分批提问。')
     day = re.search(r'(20\d\d)[年/-](\d{1,2})[月/-](\d{1,2})日?', query)
     pin = re.search(r'(?:#|版本|评级编号)\s*([1-9]\d{0,11})', query)
+    from .feishu_matrix import matrix_elements, requested, prices_requested, price_elements
+
+    def with_chart(reply, targets):
+        if app:
+            elements = matrix_elements(query, targets, now, app)
+            if any(e['tag'] == 'img' for e in elements):
+                reply['card']['elements'][:0] = elements
+        return reply
+
+    if not pin and prices_requested(query):
+        response = card('Dave 区间走势', [])
+        response['card']['elements'] = price_elements(query, symbols, now, app)
+        return response
+    if not pin and requested(query):
+        response = card('Dave 每日评级矩阵', [])
+        response['card']['elements'] = matrix_elements(query, symbols, now, app)
+        return response
     if pin or day:
         from .rating_history import day_records
 
@@ -570,7 +594,7 @@ def _one(query):
             return menu('请指定历史评级对象，例如“TSLA 评级历史”。')
         return _history(ratings.MARKET if not symbols or symbols[0] == 'SPY.US' else symbols[0])
     if len(symbols) > 1:
-        return _compare(book, symbols)
+        return with_chart(_compare(book, symbols), symbols)
     if re.search('对比|比较|谁更强|哪个更强', query) and not re.search('行业|板块', query):
         return menu('请给出两个或更多标的，例如“苹果和特斯拉谁更强”。')
     if symbols or re.search('大盘|市场|标普|美股|风险|行情|今天怎么样|现在怎么样', query):
@@ -582,9 +606,9 @@ def _one(query):
                 'Dave 查询',
                 ['缺少对应标的或版本的评级。也可以问“代码 + 最新报价”，例如“MSFT 最新报价”。'],
             )
-        return rating_card(chosen, target)
+        return with_chart(rating_card(chosen, target), [target])
     if re.search('半导体|芯片|算力|机器人|电力能源', query):
         return _brief(query.replace('芯片', '半导体').replace('算力', 'AI 算力'))
     if re.search('板块|行业', query):
-        return _sector(book)
+        return with_chart(_sector(book), [])
     return menu('暂时没匹配到明确的研究问题，可以从下面选一项。')

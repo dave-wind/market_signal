@@ -395,11 +395,11 @@ function harness(initial='/market',override){
 test('briefings show the group poll and fallback without a send action',async()=>{
   const app=harness('/history?mode=briefings',url=>{
     if(url==='/v1/research/briefings')return {enabled:true,webhook:'ready',app_fallback:true,topics:{},upcoming:[],jobs:[],
-      dave:{interval_seconds:300,state:'ok',checked_at:'2026-12-13T16:00:00Z',answered:2}};
+      dave:{interval_seconds:10,state:'ok',checked_at:'2026-12-13T16:00:00Z',answered:2}};
     if(url==='/v1/research/sector-news')return {headlines:{},history:Object.fromEntries([1,7,30].map(k=>[k,{topics:{},editions:0}]))};
   });
   await settle();
-  for(const x of [/Dave 群问答/,/轮询正常/,/应用补发已配置/,/每 5 分钟检查一次/,/本轮已答 2 条/])assert.match(app.view(),x);
+  for(const x of [/Dave 群问答/,/轮询正常/,/应用补发已配置/,/每 10 秒检查一次/,/本轮已答 2 条/])assert.match(app.view(),x);
   assert.ok(app.calls.every(x=>x.method==='GET'));
 });
 

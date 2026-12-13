@@ -16,6 +16,7 @@ TOKEN = 'https://accounts.feishu.cn/oauth/v3/token'
 MESSAGE_ID = re.compile(r'om_[A-Za-z0-9_-]{8,128}')
 _token_lock = Lock()
 _token_cache = None
+_bot_cache = None
 
 
 class _HideGroup(logging.Filter):
@@ -83,13 +84,25 @@ class App:
                 _token_cache = key, now + ttl - 90, token
             return token
 
-    def request(self, client, path, *, params=None, body=None):
+    def request(self, client, path, *, params=None, body=None, image=None):
         global _token_cache
         headers = {'Authorization': 'Bearer ' + self.token(client)}
         try:
-            response = client.request(
-                'GET' if body is None else 'POST', API + path, headers=headers, params=params, json=body
-            )
+            if image is not None:
+                response = client.post(
+                    API + path,
+                    headers=headers,
+                    data={'image_type': 'message'},
+                    files={'image': ('ratings.png', image, 'image/png')},
+                )
+            else:
+                response = client.request(
+                    'GET' if body is None else 'POST',
+                    API + path,
+                    headers=headers,
+                    params=params,
+                    json=body,
+                )
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
             raise AppError('app_connection_failed', 'retry_wait') from None
         except httpx.HTTPError:
@@ -114,11 +127,23 @@ class App:
             )
         return result
 
+    def upload_matrix(self, png):
+        with httpx.Client(timeout=15, follow_redirects=False, trust_env=False) as client:
+            result = self.request(client, '/im/v1/images', image=png)
+        key = (result.get('data') or {}).get('image_key')
+        if not isinstance(key, str) or not key.startswith('img_'):
+            raise AppError('app_image_key_missing')
+        return key
+
     def bot_id(self, client):
+        global _bot_cache
+        if _bot_cache and _bot_cache[0] == self.identity() and _bot_cache[1] > monotonic():
+            return _bot_cache[2]
         info = self.request(client, '/bot/v3/info/').get('bot') or {}
         identity = info.get('open_id')
         if not isinstance(identity, str) or not identity.startswith('ou_'):
             raise AppError('app_identity_missing')
+        _bot_cache = self.identity(), monotonic() + 3600, identity
         return identity
 
     def messages(self, client, start, end):

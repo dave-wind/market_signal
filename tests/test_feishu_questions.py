@@ -173,7 +173,7 @@ class FeishuTests(TestCase):
         ):
             qa.collect_loop(stop)
             p.assert_not_called()
-            self.assertAlmostEqual(stop.wait.call_args.args[0], 300, delta=1)
+            self.assertAlmostEqual(stop.wait.call_args.args[0], qa.POLL_SECONDS, delta=1)
 
     def test_only_fresh_completed_news_review_is_eligible(self):
         now = datetime.now(timezone.utc)

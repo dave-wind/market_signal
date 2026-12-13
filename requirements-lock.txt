@@ -29,3 +29,4 @@ pycparser==3.12
 uvicorn==0.54.0
 pypdf==7.2.0
 longbridge==5.7.0
+Pillow==13.0.0

@@ -7,7 +7,7 @@ name = "market-signal-research"
 version = "0.1.0"
 description = "Read-only quantitative research API for Codex and Longbridge OpenAPI"
 requires-python = ">=3.11"
-dependencies = ["fastapi==0.162.0", "uvicorn==0.54.0", "pydantic==2.14.3", "tzdata==2026.6", "PyMySQL[rsa]>=1.1,<2", "httpx==0.28.1", "exchange-calendars==4.13.3", "cryptography>=41", "pypdf==7.2.0", "longbridge==5.7.0"]
+dependencies = ["fastapi==0.162.0", "uvicorn==0.54.0", "pydantic==2.14.3", "tzdata==2026.6", "PyMySQL[rsa]>=1.1,<2", "httpx==0.28.1", "exchange-calendars==4.13.3", "cryptography>=41", "pypdf==7.2.0", "longbridge==5.7.0", "Pillow==13.0.0"]
 
 [project.optional-dependencies]
 dev = ["httpx==0.28.1"]

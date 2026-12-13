@@ -135,7 +135,8 @@
         put(chat,'p','在群里选择 @dave 查看菜单，或直接提问。例如“苹果和特斯拉谁更强？”');
         const state={ok:'轮询正常',starting:'等待首次检查',missing_group_scope:'缺少群消息权限',missing_app:'应用配置不完整',stale:'轮询已超时'};
         put(chat,'p',(state[info.state]||'检查异常 · '+info.state)+(info.checked_at?' · '+bj(info.checked_at)+' 北京':''),'hint');
-        if(info.interval_seconds)put(chat,'p','每 '+info.interval_seconds/60+' 分钟检查一次 · 本轮已答 '+info.answered+' 条','hint');
+        if(info.interval_seconds)put(chat,'p','每 '+info.interval_seconds+' 秒检查一次 · 本轮已答 '+info.answered+' 条','hint');
+        if(info.last_answered_at)put(chat,'p','最近回复 '+bj(info.last_answered_at)+' 北京','hint');
       }
       const scan=put(side,'section',null,'panel');
       put(scan,'h2','新闻覆盖');
