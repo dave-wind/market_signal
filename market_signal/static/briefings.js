@@ -39,7 +39,8 @@
   }
   function delivery(receipt){
     if(!receipt)return '尚未发送';
-    return (statuses[receipt.status]||receipt.status)+' · '+bj(receipt.at)+(receipt.detail==='ok'?'':' · '+receipt.detail);
+    const route=receipt.channel==='app'?' · 应用机器人补发':'';
+    return (statuses[receipt.status]||receipt.status)+route+' · '+bj(receipt.at)+(receipt.detail==='ok'?'':' · '+receipt.detail);
   }
   async function view(ctx){
     ctx.setTitle('板块情报','研判 / 美股与主题情报');
@@ -62,6 +63,7 @@
       const strip=put(head,'div',null,'brief-strip');
       chip(strip,board.enabled?'监测已启用':'监测已停用');
       chip(strip,board.webhook==='ready'?'飞书已配置':'飞书待配置');
+      if(board.app_fallback)chip(strip,'应用补发已配置');
       chip(strip,'DeepSeek · '+Object.keys(board.topics).length+' 个主题');
       const actions=put(head,'div',null,'brief-strip');
       actions.append(button('刷新',ctx.reload));
@@ -125,6 +127,15 @@
       for(const item of board.upcoming){
         const row=put(timing,'div',null,'brief-split');
         put(row,'span',item.label);put(row,'strong',bj(item.at));
+      }
+      if(board.dave && board.dave.state!=='disabled'){
+        const info=board.dave;
+        const chat=put(side,'section',null,'panel');
+        put(chat,'h2','Dave 群问答');
+        put(chat,'p','在群里选择 @dave 查看菜单，或直接提问。例如“苹果和特斯拉谁更强？”');
+        const state={ok:'轮询正常',starting:'等待首次检查',missing_group_scope:'缺少群消息权限',missing_app:'应用配置不完整',stale:'轮询已超时'};
+        put(chat,'p',(state[info.state]||'检查异常 · '+info.state)+(info.checked_at?' · '+bj(info.checked_at)+' 北京':''),'hint');
+        if(info.interval_seconds)put(chat,'p','每 '+info.interval_seconds/60+' 分钟检查一次 · 本轮已答 '+info.answered+' 条','hint');
       }
       const scan=put(side,'section',null,'panel');
       put(scan,'h2','新闻覆盖');

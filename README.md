@@ -1,5 +1,7 @@
 # 从这里开始
 
+**[Dave 飞书群问答](docs/SECTOR_BRIEFINGS.md#dave-群问答和应用机器人补发)**　在已启用的群里从提及列表选择 `@dave` 看菜单，或直接问“苹果和特斯拉谁更强”“这周有哪些经济数据”。每五分钟检查一次，按原消息回复。[板块情报](http://127.0.0.1:8767/history?mode=briefings)可查看轮询和推送状态。
+
 **[农业与极端气候](http://127.0.0.1:8767/history?mode=briefings)**　对照五州天气展望、干旱面积、作物周报、供需月报和农业市场。选择“用这版资料复核”即可带着同一份冻结证据进入联合研判。[查看数据范围与验证规则](docs/SECTOR_BRIEFINGS.md#农业与极端气候)
 
 **从 GitHub 克隆后**　按[配置与密钥清单](docs/MAC_MINI_MIGRATION.md#config-checklist)私下携带 `config/agent.json` 和 `config/futu.json`。飞书在 Mac 重新配置，长桥和 Codex 在新机登录。另按 [Mac mini 移植手册](docs/MAC_MINI_MIGRATION.md)恢复 MySQL 和 `data/`。依赖冻结演示行情的测试需要 `data/snapshots/2026-11-06/longbridge_snapshot.json`，部分历史研究链接也需要本地数据。

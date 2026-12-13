@@ -14,6 +14,7 @@ import httpx
 from pydantic import AwareDatetime, Field, SecretStr
 
 from .evidence_contract import Contract
+from .feishu_app import App
 from .market_context import ROOT,NY
 from .resource_store import ResourceNotFound,ResourceUnavailable,committed_resource,read_resource
 from .sector_news import LABELS, source_link
@@ -39,6 +40,9 @@ class Bot(Contract):
     webhook_url:SecretStr=SecretStr('')
     signing_secret:SecretStr=SecretStr('')
     keyword:str=Field(default='美股研判',max_length=24)
+    app:App|None=Field(default=None,exclude=True,repr=False)
+    dave_enabled:bool=Field(default=False,strict=True)
+    news_review_push:bool=Field(default=False,strict=True)
 
     def ready(self):
         return bool(re.fullmatch(r'https://open[.]feishu[.]cn/open-apis/bot/v2/hook/[A-Za-z0-9_-]{16,128}',
@@ -69,9 +73,14 @@ def local_bot():
     path=ROOT/'config/feishu.local.json'
     try:
         cfg=json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else {}
+        if not isinstance(cfg,dict) or 'app' in cfg:return Bot(),'invalid'
+        # Never pair an environment override with a different file's group.
+        fields={k:cfg.pop(k,None) for k in ('app_id','app_secret','chat_id')}
         if os.getenv('MARKET_SIGNAL_FEISHU_WEBHOOK'):
             cfg['webhook_url']=os.environ['MARKET_SIGNAL_FEISHU_WEBHOOK'].strip()
             cfg['signing_secret']=os.getenv('MARKET_SIGNAL_FEISHU_SECRET','').strip()
+        else:
+            cfg['app']=App.from_local(fields)
         for k in ('webhook_url','signing_secret'):
             if isinstance(cfg.get(k),str) and cfg[k].startswith('dpapi:'):
                 cfg[k]=protect(cfg[k],decrypt=True)
@@ -156,7 +165,7 @@ def card(report,revision,keyword='美股研判'):
         block(summary+'\n'+text(v.reason))
         if k=='agriculture' and hasattr(v,'directions'):
             ag=t['agri']
-            def item(symbol,label):
+            def item(symbol,label,ag=ag):
                 value=ag['markets'].get(symbol,{}).get('change_pct')
                 return label+' '+pct(value)
             note('农产品期货基金　'+' · '.join(item(sym,name) for sym,name in [
@@ -203,7 +212,8 @@ def transmit(bot,payload,now):
         return 'retry_wait','connection_failed'
     except httpx.HTTPError:return 'uncertain','transport_unknown'
     if response.status_code==429:return 'retry_wait','http_429'
-    if response.status_code>=500:return 'uncertain','upstream_unknown'
+    if response.status_code==408 or response.status_code>=500:return 'uncertain','upstream_unknown'
+    if 300<=response.status_code<400:return 'uncertain','unexpected_redirect'
     if response.status_code!=200:return 'rejected','http_'+str(response.status_code)
     try:data=response.json()
     except ValueError:return 'uncertain','invalid_json'
@@ -223,6 +233,8 @@ class Delivery(Contract):
     detail:str
     payload_hash:str
     retry_at:AwareDatetime|None=None
+    channel:Literal['webhook','app']='webhook'
+    webhook_failure:str|None=None
 
 
 class PushRequest(Contract):
@@ -253,9 +265,22 @@ def push(revision=None,dry_run=False):
 
 
 def deliver(rid,report,bot,payload):
+    return deliver_once(rid,bot,payload,lambda now:stale(report,now))
+
+
+def question_key(app, message_id):
+    from .research_v4 import digest
+    return 'question:'+digest([app.identity(),message_id])
+
+
+def deliver_once(rid,bot,payload,expired,*,reply_to=None):
+    """One locked receipt for both routes. A group reply stays in its original chat."""
     from .research_jobs import database
     from .research_v4 import digest
-    key=PREFIX+str(rid)
+    if reply_to is not None and not bot.app:
+        raise ResourceUnavailable('应用机器人未配置')
+    identity=rid if reply_to is None else question_key(bot.app,reply_to)
+    key=PREFIX+str(identity)
     def save(row):
         read_resource(key,lambda:row.model_dump(mode='json'),Delivery,0)
         return row.model_dump(mode='json')
@@ -264,19 +289,27 @@ def deliver(rid,report,bot,payload):
         conn.autocommit(True)
         cur.execute("SELECT GET_LOCK(SHA2(CONCAT(DATABASE(),':push:',%s),256),12)",(key,))
         if cur.fetchone()[0]!=1:raise ResourceUnavailable('飞书推送处理中，请查询原回执')
-        old=receipt(rid)
+        old=receipt(identity)
         now=datetime.now(timezone.utc)
         if old:
             if old.status=='sending':
                 return save(old.model_copy(update={'status':'uncertain','detail':'interrupted'}))
-            if old.status in ('sent','uncertain') or (old.retry_at and now<old.retry_at):
+            if (old.status in ('sent','uncertain') or (old.retry_at and now<old.retry_at)
+                    or (reply_to and old.status!='retry_wait')):
                 return old.model_dump(mode='json')
-        if stale(report,now):
+        if expired(now):
             raise ResourceUnavailable('简报已超出推送窗口，请重新生成')
         sending=Delivery(revision=rid,status='sending',at=now,attempt=old.attempt+1 if old else 1,
-                         detail='pending',payload_hash=digest(payload))
+                         detail='pending',payload_hash=digest(payload),channel='app' if reply_to else 'webhook')
         save(sending)
-        status,detail=transmit(bot,payload,now)
+        if reply_to:
+            status,detail=bot.app.send(payload,key,reply_to=reply_to)
+        else:
+            status,detail=transmit(bot,payload,now)
+            if status in ('rejected','retry_wait') and bot.app and not expired(datetime.now(timezone.utc)):
+                sending=sending.model_copy(update={'channel':'app','webhook_failure':detail})
+                save(sending)
+                status,detail=bot.app.send(payload,key)
         retry=None
         if status=='retry_wait':
             if sending.attempt>=3:status='rejected'

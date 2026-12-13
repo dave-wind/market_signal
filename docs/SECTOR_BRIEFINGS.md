@@ -83,3 +83,25 @@ curl.exe -X POST "http://127.0.0.1:8767/v1/research/feishu/push" -H "Content-Typ
 - 采用[飞书自定义机器人](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot)的 interactive 卡片。若群启用关键词，请使本机 keyword 与群要求匹配。若群启用签名，按时间戳和 signing_secret 生成一次性签名，仅在发送时使用。卡片体积限制为 19,500 字节，拒绝跳转。HTTP 成功且业务码为零才记 sent。连接阶段失败、限流分别进入退避，最多三次。请求可能已送达但未获有效回执时标记 uncertain，先人工检查群消息，不盲目重发。
 - 研究服务运行时无需打开网页。Windows 现有登录任务负责本机启动。默认 8767 端口的已配置服务会启动一个只监视本进程的守护程序，异常退出后等 45 秒，若端口已被占用则退出。15 分钟内最多恢复三次。正常退出不会自动重启。创建 `work/pause-service-recovery` 可暂停恢复，移除后下次启动重新启用。查看 `work/research-watch.log` 可核对守护进程。电脑关机、休眠、注销、断网、数据库故障、尚未登录或进程卡死仍会影响运行。守护程序不操作系统电源设置。
 - [隔离验证](../scripts/verify_sector_delivery.py)使用一次性数据库、回放的模型答复和本地接收桩，验证并发、定时入队、自动投递和重复投递。运行 `python -m scripts.verify_sector_delivery` 不会向真实群发送测试消息。
+
+## Dave 群问答和应用机器人补发
+
+在已配置的飞书群中，从提及列表选择 **@dave**。只发提及、输入“帮助”或问“你能做什么”即可看菜单。每 5 分钟检查一次，回复附在原消息下。必须实际提及应用机器人，且提及名或正文含独立的 dave 关键词，大小写均可。普通聊天、机器人消息、撤回内容和其他群不触发回复。一次可问最多三个问题，用问号、分号或换行分隔，合并成一张卡片。
+
+| 可以这样问 | 回复范围 |
+|---|---|
+| 大盘最近怎么样？苹果和特斯拉谁更强？ | 冻结评级、反证条件或同一版的相对表现。比较最多五个代码 |
+| NVDA 现在多少钱？英伟达财报和估值 | 只读最新成交及时段，或原评级中的已披露财务指标、估值和预期 |
+| TSLA 短线趋势、苹果评级历史、苹果 #15631 | 短线观察、最近评级变化或指定版本。可按纽约日期查，如“苹果 2026-12-11” |
+| 哪些行业强？半导体新闻、农业天气、比特币 | 行业矩阵、已采集标题、农业资料或加密现货时点 |
+| 这周经济日历、宏观利率、下次推送 | 经济发布、金融条件和交易所日程。显示时间按卡片标注 |
+| 模拟组合净值、模型验证、行业实验 | 本地模拟与已观察样本，保留未到期与缺失状态 |
+
+问答使用固定的只读查询。无法识别的问题会给出提问建议。没有开放任意 SQL、文件、提示词、远程网址或模型任务入口。行情与日历按需使用现有公开数据源，群聊原文不送入推理模型。历史列表只处理指定群的普通文本与富文本消息。轮询进度保存在本机 `work/feishu-questions.json`，只记录群标识摘要、时间和统计。首次上线从启用时开始，断线后最多回看 30 分钟，按消息标识摘要和数据库回执去重。
+
+**部署配置**　在受保护的 `config/feishu.local.json` 中保留 `webhook_url`、`signing_secret` 和 `keyword`。可同时填写同一群的 `app_id`、`app_secret`、`chat_id`。设置 `dave_enabled` 为 true 开启问答，设置 `news_review_push` 为 true 开启新完成的个股新闻复评通知。这两项默认关闭。使用环境变量覆盖 Webhook 时不关联文件中的应用与群。不要把这些凭据放到通用配置或提交至 Git。
+
+- 计划简报与重大事件按原日历和预算执行。个股通知只取近 15 分钟内完成且有对应新闻证据的复评，按评级版本去重。上述自动投递由 `enabled` 和 `auto_push` 控制，群问答独立开关。
+- 推送先用 Webhook。连接失败、明确拒绝或限流时，应用机器人在原投递锁内补发至指定群。超时未获回执、服务器错误、响应不明确或发送中断均保留待核实状态，不自动补发。问答使用应用机器人的原消息回复接口。
+- 应用需启用机器人并加入目标群。核对[会话历史接口](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/list)所需的群消息读取权限。遇到 230027 时核实 `im:message.group_msg` 已审核并发布。按[应用鉴权](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/tenant_access_token)、[群消息发送](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/create)和[回复消息](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/reply)检查配置。
+- [板块情报](http://127.0.0.1:8767/history?mode=briefings)可看上次检查与答复数。接口 `GET /v1/research/briefings` 的 `dave`、`app_fallback`、`news_review_push` 字段只提供运行状态，不包含应用或群凭据。

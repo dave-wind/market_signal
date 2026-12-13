@@ -147,6 +147,23 @@ class SectorTests(TestCase):
 
 
 class FeishuTests(TestCase):
+    def test_webhook_ignores_local_app_credentials_and_rejects_other_fields(self):
+        config=dict(webhook_url=URL,app_id='app-example',app_secret='unused-example',chat_id='chat-example')
+        with patch.dict(feishu.os.environ,{},clear=True),patch.object(feishu,'ROOT') as root:
+            source=root.__truediv__.return_value
+            source.read_text.return_value=json.dumps(config)
+            bot,state=feishu.local_bot()
+            self.assertEqual(state,'ready')
+            self.assertEqual(bot.webhook_url.get_secret_value(),URL)
+            self.assertTrue(set(bot.model_dump()).isdisjoint({'app_id','app_secret','chat_id'}))
+            del config['webhook_url']
+            source.read_text.return_value=json.dumps(config)
+            self.assertEqual(feishu.local_bot()[1],'unconfigured')
+            source.read_text.return_value=json.dumps(dict(config,webhook_url=URL,unknown='value'))
+            self.assertEqual(feishu.local_bot()[1],'invalid')
+            source.read_text.return_value='{"webhook_url": "invalid",}'
+            self.assertEqual(feishu.local_bot()[1],'invalid')
+
     def test_known_signature_and_url_boundary(self):
         bot=feishu.Bot(webhook_url=URL)
         self.assertTrue(bot.ready())

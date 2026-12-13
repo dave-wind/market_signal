@@ -10,7 +10,7 @@ from . import research_jobs as jobs,ratings
 from .evidence_contract import Contract
 from .market_context import NY
 from .macro_commentary import deepseek_agent
-from .resource_store import ResourceNotFound,ResourceUnavailable,committed_resource,update_on_change
+from .resource_store import ResourceNotFound,committed_resource,update_on_change
 
 log=logging.getLogger('market_signal.briefing')
 BUDGET=news.VERSION+':alerts'
@@ -114,6 +114,30 @@ def reconcile(cfg,now):
         if feishu.local_bot()[1]=='ready':feishu.push(rid)
 
 
+def review_alerts(cfg,now):
+    """Deliver only newly published, automatic single-company news reviews."""
+    if not cfg.auto_push:return
+    bot,configured=feishu.local_bot()
+    if configured!='ready' or not bot.news_review_push:return
+    from .feishu_research import rating_card
+    with jobs.database() as conn,conn.cursor() as cur:
+        cur.execute("SELECT result_revision,symbol FROM msr_v1_analysis_job WHERE status='succeeded' "
+                    "AND scope='stock' AND finished_at>=UTC_TIMESTAMP(6)-INTERVAL 15 MINUTE "
+                    "AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.kind'))='news-review' "
+                    "ORDER BY finished_at LIMIT 32")
+        entries=cur.fetchall()
+    for rid,symbol in entries:
+        old=feishu.receipt(rid)
+        if old and old.status not in ('sending','retry_wait'):continue
+        if old and old.retry_at and old.retry_at>now:continue
+        book=ratings.saved_rating(symbol,rid)
+        if not (book.evidence.get('news_review') or {}).get('adopted'):continue
+        deadline=book.published_at+timedelta(minutes=15)
+        if not book.published_at<=now<deadline:continue
+        payload=rating_card(book,symbol,bot.keyword,review=True)
+        feishu.deliver_once(rid,bot,payload,lambda at,until=deadline:at>=until)
+
+
 def collect_loop(stop):
     from concurrent.futures import ThreadPoolExecutor
     from . import agriculture
@@ -140,7 +164,7 @@ def _collect(stop,pool,agriculture):
                     scan_at=monotonic()+cfg.scan_seconds
                     try:news.refresh(cfg)
                     except Exception as exc:log.warning('Sector poll postponed (%s)',type(exc).__name__)
-                for name,action in (('scheduled',admit_time),('alert',alert),('outbox',reconcile)):
+                for name,action in (('scheduled',admit_time),('alert',alert),('outbox',reconcile),('reviews',review_alerts)):
                     try:action(cfg,datetime.now(timezone.utc))
                     except Exception as exc:log.warning('Sector %s deferred (%s)',name,type(exc).__name__)
         except Exception as exc:log.warning('Sector clock unavailable (%s)',type(exc).__name__)
@@ -148,6 +172,7 @@ def _collect(stop,pool,agriculture):
 
 
 def status():
+    from . import feishu_questions
     now=datetime.now(timezone.utc)
     cfg=news.settings()
     bot,configured=feishu.local_bot()
@@ -168,4 +193,5 @@ def status():
     return dict(version=news.VERSION,enabled=cfg.enabled,provider=cfg.provider,topics={t.id:t.name for t in cfg.topics},
         scan=scan,scan_seconds=cfg.scan_seconds,auto_push=cfg.auto_push,webhook=configured,
         signature_enabled=bool(bot.signing_secret.get_secret_value()),codex_review=cfg.codex_review,
+        app_fallback=bool(bot.app),dave=feishu_questions.status(bot),news_review_push=bot.news_review_push,
         upcoming=news.upcoming(now),jobs=entries,as_of=now)

@@ -1,0 +1,183 @@
+"""Answer real Dave mentions from an allowlist of read-only research views."""
+
+from datetime import datetime, timedelta, timezone
+import json
+import logging
+import re
+from time import monotonic
+
+import httpx
+
+from . import feishu_push as push
+from .feishu_research import answer, card
+from .feishu_app import AppError, MESSAGE_ID
+from .market_context import ROOT
+from .resource_store import ResourceUnavailable
+
+POLL_SECONDS = 300
+MAX_AGE = timedelta(minutes=30)
+STATE = ROOT / 'work/feishu-questions.json'
+log = logging.getLogger('market_signal.feishu')
+
+
+def question(item, chat, bot_id):
+    """Never rely on display names or user-supplied text alone for identity."""
+    if (
+        not bot_id
+        or not isinstance(item, dict)
+        or item.get('chat_id') != chat
+        or item.get('deleted')
+        or (item.get('sender') or {}).get('sender_type') != 'user'
+        or not MESSAGE_ID.fullmatch(item.get('message_id') or '')
+    ):
+        return None
+    kind = item.get('msg_type')
+    if kind not in ('text', 'post'):
+        return None
+    try:
+        body = json.loads(item['body']['content'])
+        mentions = []
+        for mention in item.get('mentions') or []:
+            identity = mention.get('id')
+            if isinstance(identity, dict):
+                identity = identity.get('open_id')
+            if identity == bot_id:
+                mentions.append(mention)
+        if kind == 'text':
+            msg = body['text']
+        else:
+            post = body.get('zh_cn') or body.get('en_us') or body
+            parts = [post.get('title') or '']
+            for row in post['content']:
+                for node in row:
+                    if node.get('tag') == 'text':
+                        parts.append(node.get('text', ''))
+                    if node.get('tag') == 'at' and node.get('user_id') == bot_id:
+                        mentions.append({'name': node.get('user_name') or node.get('name')})
+            msg = ' '.join(parts)
+        if not mentions or not isinstance(msg, str):
+            return None
+        names = ' '.join(str(m.get('name') or '') for m in mentions)
+        if not re.search(r'(?<![a-z0-9_])dave(?![a-z0-9_])', names + ' ' + msg, re.I):
+            return None
+        for m in mentions:
+            if m.get('key'):
+                msg = msg.replace(m['key'], ' ')
+        msg = re.sub(r'@?dave|@_user_\d+', ' ', msg, flags=re.I).strip()
+        if len(msg) > 500:
+            return '帮助'
+        return msg
+    except (TypeError, KeyError, AttributeError, ValueError):
+        return None
+
+
+def _state(app):
+    try:
+        saved = json.loads(STATE.read_bytes())
+        if saved.get('group') == app.identity():
+            return saved
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {}
+
+
+def status(bot):
+    if not bot.dave_enabled:
+        return {'state': 'disabled'}
+    if not bot.app:
+        return {'state': 'missing_app'}
+    saved = _state(bot.app)
+    current = saved.get('state', 'starting')
+    if saved.get('checked_at') and datetime.now(timezone.utc) - datetime.fromisoformat(
+        saved['checked_at']
+    ) > timedelta(seconds=POLL_SECONDS * 2):
+        current = 'stale'
+    return dict(
+        interval_seconds=POLL_SECONDS,
+        state=current,
+        checked_at=saved.get('checked_at'),
+        answered=saved.get('answered', 0),
+    )
+
+
+def _save(saved):
+    tmp = STATE.with_suffix('.tmp')
+    tmp.write_text(json.dumps(saved), encoding='utf8')
+    tmp.chmod(0o600)
+    tmp.replace(STATE)
+
+
+def poll(bot, stop):
+    """Only retain the watermark and counters. Re-read overlapping pages after outages."""
+    now = datetime.now(timezone.utc)
+    app = bot.app
+    end = int(now.timestamp())
+    saved = _state(app)
+    first = saved.get('enabled_at', end)
+    start = max(first, saved.get('through', first) - 15, end - int(MAX_AGE.total_seconds()))
+    state = dict(
+        group=app.identity(),
+        enabled_at=first,
+        through=saved.get('through', first),
+        checked_at=now.isoformat(),
+        answered=0,
+        state='ok',
+    )
+    retry = False
+    try:
+        with httpx.Client(timeout=8, follow_redirects=False, trust_env=False) as client:
+            bot_id = app.bot_id(client)
+            for item in app.messages(client, min(start, end - 1), end):
+                if stop.is_set():
+                    return
+                try:
+                    created = int(item.get('create_time', '')) / 1000
+                except (ValueError, TypeError):
+                    continue
+                if not start <= created <= end:
+                    continue
+                query = question(item, app.chat_id, bot_id)
+                if query is None:
+                    continue
+                mid = item['message_id']
+                receipt = push.receipt(push.question_key(app, mid))
+                if receipt and receipt.status not in ('retry_wait', 'sending'):
+                    continue
+                try:
+                    payload = answer(query)
+                except (ResourceUnavailable, LookupError, ValueError, TypeError):
+                    payload = card('Dave 查询', ['暂时没有可核验的资料，请稍后再查。'])
+                except Exception as exc:
+                    log.warning('Dave query unavailable (%s)', type(exc).__name__)
+                    payload = card('Dave 查询', ['这项查询暂时不可用，请稍后再查或发送“帮助”。'])
+                deadline = datetime.fromtimestamp(created, timezone.utc) + MAX_AGE
+                result = push.deliver_once(
+                    0, bot, payload, lambda at, until=deadline: at >= until, reply_to=mid
+                )
+                if result['status'] == 'sent':
+                    state['answered'] += 1
+                else:
+                    state['state'] = result['detail']
+                    retry |= result['status'] == 'retry_wait'
+                if stop.wait(0.25):
+                    return
+        if not retry:
+            state['through'] = end
+    except AppError as exc:
+        state['state'] = 'missing_group_scope' if exc.code == 'app_230027' else exc.code
+    except Exception as exc:
+        state['state'] = 'poll_failed'
+        log.warning('Feishu question poll deferred (%s)', type(exc).__name__)
+    _save(state)
+
+
+def collect_loop(stop):
+    while not stop.is_set():
+        started = monotonic()
+        try:
+            bot, _ = push.local_bot()
+            if bot.dave_enabled and bot.app:
+                poll(bot, stop)
+        except Exception as exc:
+            log.warning('Feishu question service unavailable (%s)', type(exc).__name__)
+        stop.wait(max(1.0, POLL_SECONDS - (monotonic() - started)))

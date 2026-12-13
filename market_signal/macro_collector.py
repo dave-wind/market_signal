@@ -134,6 +134,7 @@ async def lifespan(app):
     trend_worker = None
     reconciliation = None
     briefings = None
+    questions = None
     job_service = None
     if os.getenv("MARKET_SIGNAL_DB_NAME"):
         research_jobs.initialize()
@@ -157,6 +158,9 @@ async def lifespan(app):
         from .sector_schedule import collect_loop as sector_loop
         briefings=Thread(target=sector_loop,args=(stop,),name='sector-briefings',daemon=True)
         briefings.start()
+        from .feishu_questions import collect_loop as question_loop
+        questions=Thread(target=question_loop,args=(stop,),name='feishu-questions',daemon=True)
+        questions.start()
     try:
         yield
     finally:
@@ -166,6 +170,9 @@ async def lifespan(app):
             await asyncio.to_thread(briefings.join,10)
         if job_service:
             job_service.stop_event.set()
+        if questions:
+            import asyncio
+            await asyncio.to_thread(questions.join,10)
         if worker:
             import asyncio
             await asyncio.to_thread(worker.join, 30)
