@@ -48,7 +48,9 @@ def refresh_risk(day,now):
     def load(previous):
         with httpx.Client(timeout=8) as client:
             raw=collect_risk(FutuQuotes(client),day,now).model_dump(mode='json')
-        if previous and all(previous[k]==v for k,v in raw.items() if k!='collected_at'):return previous
+        # Older releases stored only the VIX change. Keep that revision intact
+        # and record the first observed level with the new collection time.
+        if previous and all(previous.get(k)==v for k,v in raw.items() if k!='collected_at'):return previous
         return raw
     return update_on_change(RISK+str(day),load,RiskClose,21600,lambda _:True,
                             source_as_of=lambda row:datetime.fromisoformat(row['collected_at']))

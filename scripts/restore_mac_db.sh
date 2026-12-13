@@ -2,20 +2,27 @@
 set -euo pipefail
 umask 077
 APP="$(cd "$(dirname "$0")/.." && pwd)"
-BUNDLE="${1:?Usage: bash scripts/restore_mac_db.sh /absolute/path/to/transfer}"
+BUNDLE="${1:?Usage: bash scripts/restore_mac_db.sh /absolute/path/to/transfer [--use-empty-quantmac]}"
+if [[ $# -gt 2 || ( $# -eq 2 && "$2" != "--use-empty-quantmac" ) ]]; then
+    echo "Expected a bundle and optionally --use-empty-quantmac" >&2
+    exit 2
+fi
 BUNDLE="$(cd "$BUNDLE" && pwd)"
 PRIVATE="$HOME/.config/market-signal"
 export APP BUNDLE PRIVATE
 cd "$APP"
 test "$(uname -s)" = Darwin || { echo "Run on the target Mac"; exit 1; }
-test -x .venv/bin/python
+PYTHON="${MARKET_SIGNAL_PYTHON:-.venv/bin/python}"
+test -x "$PYTHON"
 test -f dbcheck.py
+test ! -e config/database.json
+test ! -e config/database.json.new
 mkdir -p "$PRIVATE"
 chmod 700 "$PRIVATE"
-.venv/bin/python - <<'PY'
+"$PYTHON" - "${2:-}" <<'PY'
 import json,os,secrets,subprocess
 from pathlib import Path
-from dbcheck import import_snapshot, verify_bundle, verify_restore, verify_checkout
+from dbcheck import import_snapshot, verify_bundle, verify_restore, verify_checkout, check_mac_target
 import sys
 bundle=Path(os.environ["BUNDLE"])
 verify_bundle(bundle)
@@ -27,12 +34,15 @@ client=["mysql","--login-path=ms_admin","--protocol=TCP","--host=127.0.0.1","--p
         "--default-character-set=utf8mb4"]
 def sql(statement):
     return subprocess.run([*client,"-N","-B"],input=statement,text=True,stdout=subprocess.PIPE,check=True).stdout.strip()
-if secret.exists() or sql("SHOW DATABASES LIKE 'quantmac';") or sql("SELECT COUNT(*) FROM mysql.user WHERE User='msr_mac';")!="0":
-    raise SystemExit("Existing target detected; inspect before continuing")
+if secret.exists() or sql("SELECT COUNT(*) FROM mysql.user WHERE User='msr_mac';")!="0":
+    raise SystemExit("Existing service user or password detected; inspect before continuing")
+use_empty = sys.argv[1] == "--use-empty-quantmac"
+check_mac_target(sql, use_empty=use_empty)
 password=secrets.token_hex(32) + "Aa9!"
 with secret.open("x") as f: f.write(password+"\n")
 secret.chmod(0o600)
-sql("CREATE DATABASE quantmac CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;")
+if not use_empty:
+    sql("CREATE DATABASE quantmac CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;")
 sql("CREATE USER 'msr_mac'@'127.0.0.1' IDENTIFIED BY '"+password+"';")
 sql("GRANT ALL PRIVILEGES ON `quantmac`.* TO 'msr_mac'@'127.0.0.1';")
 import_snapshot(bundle, "quantmac", client)

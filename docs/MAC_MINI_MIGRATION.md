@@ -154,7 +154,7 @@ mysql --login-path=ms_admin --protocol=TCP -h127.0.0.1 -P3306 -e \
   SHOW VARIABLES LIKE "validate_password%";'
 ```
 
-目标必须能通过本机 TCP 登录，`quantmac` 不存在、`existing_user=0`，且 `$PRIVATE/db-password` 不存在。检查 MySQL 只对本机开放，兼顾 3306 和可选的 33060。若密码策略强制包含多类字符，在第 4 节导入前先按该节处理。不要削弱已有服务器的密码策略。
+目标必须能通过本机 TCP 登录，`existing_user=0`，且 `$PRIVATE/db-password` 和 `config/database.json` 不存在。默认由恢复脚本创建 `quantmac`。已专门预建空库的情况见第 4.1 节。检查 MySQL 只对本机开放，兼顾 3306 和可选的 33060。若密码策略强制包含多类字符，在第 4 节导入前先按该节处理。不要削弱已有服务器的密码策略。
 
 ### 1.2　从 GitHub 提前试装
 
@@ -351,7 +351,11 @@ PY
 /bin/bash scripts/restore_mac_db.sh "$BUNDLE"
 ```
 
-这一步会拒绝已有 `quantmac`、`msr_mac` 或本机口令文件。它创建 `quantmac` 和仅对该库有权限的 `msr_mac@127.0.0.1`，把服务口令放在 `$PRIVATE/db-password`，导入 SQL，校验表结构和逻辑引用，再用 [dbcheck.py](../dbcheck.py) 逐表比对。成功后才更新 Mac 副本的 `config/database.json`。不要在此前执行 `db init`。
+以上命令拒绝已有 `quantmac`、`msr_mac`、数据库配置或本机口令文件。它创建 `quantmac` 和仅对该库有权限的 `msr_mac@127.0.0.1`，把服务口令放在 `$PRIVATE/db-password`，导入 SQL，校验表结构和逻辑引用，再用 [dbcheck.py](../dbcheck.py) 逐表比对。成功后才生成 Mac 副本的 `config/database.json`。不要在此前执行 `db init`。
+
+**已专门预建空库时，两种导入命令只执行一种。** 在包含此选项的源码版本上，可用 `/bin/bash scripts/restore_mac_db.sh "$BUNDLE" --use-empty-quantmac`。该选项要求库已存在、排序规则为 `utf8mb4_0900_ai_ci`，且没有表、视图、例程、事件或触发器。服务账号和配置仍须是全新的，导入前还会复查表数。已有内容或中断过的导入现场不能用此选项继续。
+
+**已有 Mac 原生 Conda 环境时**，用该环境的 Python 3.12 安装并检查锁定依赖，设置 `export MARKET_SIGNAL_PYTHON="$CONDA_PREFIX/bin/python"` 供恢复脚本使用。后文命令中的 `.venv/bin/python` 相应换成 `"$MARKET_SIGNAL_PYTHON"`。用同一解释器生成 LaunchAgent。生成器和包装器会沿用它的绝对路径。
 
 **成功标志**为 `Verified tables` 与 `historical pins`，数字与这次 source.json 相同。失败时不要反复运行建库，也不要删除已有库。若已完整导入但仅最后一步失败，在第 6 节使用 `schema` 和 `fingerprint` 只读复核。若导入不完整，保留现场，换新的独立空实例或经人工核对后重新准备干净目标。Mac 首次启动后，后台会新增记录，完整指纹应在第一次启动前验完。
 
@@ -476,7 +480,7 @@ private = Path.home()/".config/market-signal"
 os.chdir(root)
 sys.path.insert(0,str(root))
 extra = (root/"work/executable-paths").read_text().strip()
-os.environ["PATH"] = ":".join([str(root/".venv/bin"),extra,str(Path.home()/".local/bin"),
+os.environ["PATH"] = ":".join([str(Path(sys.executable).parent),extra,str(Path.home()/".local/bin"),
     "/opt/homebrew/bin","/usr/local/bin","/usr/bin","/bin","/usr/sbin","/sbin"])
 os.environ.pop("MARKET_SIGNAL_ANALYSIS_MODE",None)
 os.environ.pop("MARKET_SIGNAL_EXTERNAL_JOB_WORKER",None)
@@ -576,8 +580,8 @@ if role not in ("api","observe"):
 label="local.market-signal."+role
 p=Path.home()/"Library/LaunchAgents"/(label+".plist")
 values=dict(Label=label,WorkingDirectory=str(root),RunAtLoad=True,KeepAlive=True,
-    ThrottleInterval=30,ExitTimeOut=90,
-    ProgramArguments=[str(root/".venv/bin/python"),"-B",str(root/"work/run-mac.py"),role],
+    ThrottleInterval=30,ExitTimeOut=90,Umask=0o077,
+    ProgramArguments=[sys.executable,"-B",str(root/"work/run-mac.py"),role],
     StandardOutPath=str(root/"work/logs"/(role+".out.log")),
     StandardErrorPath=str(root/"work/logs"/(role+".err.log")))
 with p.open("xb") as f:

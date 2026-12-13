@@ -76,6 +76,22 @@ def verify_checkout(directory,root):
         raise ValueError("Git checkout differs from the source recorded in GIT_COMMIT")
 
 
+def check_mac_target(sql, *, use_empty=False):
+    """Only reuse an explicitly selected, empty, compatible Mac schema."""
+    collation = sql("SELECT DEFAULT_COLLATION_NAME FROM information_schema.schemata "
+                    "WHERE schema_name='quantmac'")
+    if not use_empty:
+        if collation:
+            raise ValueError("Existing quantmac database detected")
+        return
+    if collation != "utf8mb4_0900_ai_ci":
+        raise ValueError("Expected an existing quantmac with utf8mb4_0900_ai_ci")
+    for catalog, field in (("tables", "table_schema"), ("routines", "routine_schema"),
+                           ("events", "event_schema"), ("triggers", "trigger_schema")):
+        if sql(f"SELECT COUNT(*) FROM information_schema.{catalog} WHERE {field}='quantmac'") != "0":
+            raise ValueError(f"Cannot reuse quantmac with existing {catalog}")
+
+
 def import_snapshot(directory, database, mysql_client, *, client_env=None):
     """Load an already verified bundle into an empty dedicated database."""
     name(database)

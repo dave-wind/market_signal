@@ -86,6 +86,22 @@ class V4Tests(TestCase):
     def test_extended_audit_cannot_run_before_daily_close(self):
         with self.assertRaises(ValueError):rp.collect_risk(None,DAY,NOW-timedelta(hours=1))
 
+    def test_risk_refresh_preserves_legacy_revision_and_first_level_time(self):
+        current=rp.RiskClose(session=DAY,collected_at=NOW,spx_change_pct=0,
+                             vix_change_points=1,vix_close=16,risk_contribution=-.1667)
+        previous=current.model_copy(update={'collected_at':NOW-timedelta(minutes=10)})
+        legacy=previous.model_dump(mode='json',exclude={'vix_close'})
+        later=current.model_copy(update={'collected_at':NOW+timedelta(hours=6)})
+        with patch.object(rp,'update_on_change') as store, patch.object(rp,'FutuQuotes'), \
+             patch.object(rp,'collect_risk',side_effect=[current,later]):
+            rp.refresh_risk(DAY,NOW)
+            refresh=store.call_args.args[1]
+            first=refresh(legacy)
+            self.assertEqual(first,current.model_dump(mode='json'))
+            self.assertNotIn('vix_close',legacy)
+            self.assertEqual(legacy['collected_at'],previous.model_dump(mode='json')['collected_at'])
+            self.assertEqual(refresh(first),first)
+
     def test_pre_registration_does_not_emit_backdated_selections(self):
         with patch.object(scores,'registration',return_value=(1,NS(registered_at=NOW,sessions=120))),\
              patch('market_signal.research_runs.submit_question') as submit:

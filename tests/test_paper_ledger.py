@@ -53,6 +53,49 @@ class LedgerTests(TestCase):
         self.assertGreaterEqual(d.cash_usd,0);self.assertAlmostEqual(d.nav_usd,100000-d.total_cost_usd)
         self.assertTrue(all(v<=20000 for v in d.positions_usd.values()))
 
+    def test_legacy_entry_replays_exact_sequential_sum_without_tolerating_changes(self):
+        from math import fsum, nextafter, inf
+        names=[f'F{i}.US' for i in range(8)]
+        prices={s:(100,100,100,100) for s in ['SPY.US',*names]}
+        prior=self.mark(self.entry,None,None,prices)
+        day=ratings.calendar().next_session(prior.day).date()
+        receipt=self.receipt().model_copy(update={
+            'entry_close':day,'source_revision':ledger.ACCEPTANCE_RATING,
+            'weights':{s:1/8 for s in names}})
+        current=self.mark(day,prior,receipt,prices).model_copy(update={
+            'receipt_revision':ledger.ACCEPTANCE_RECEIPT})
+        # Build the historical total independently from the eight identical fills.
+        value=current.fills[0]['notional_usd']
+        nav=value+value+value+value+value+value+value+value
+        modern=fsum(current.positions_usd.values())
+        self.assertNotEqual(nav,modern)
+        def totals(amount):
+            return current.model_copy(update={'nav_usd':amount,
+                'max_drawdown_pct':100*(amount/prior.peak_usd-1)})
+        original=totals(nav)
+        archive={11:prior,21:original}
+        def read(key,model,rid=None):
+            if model is ledger.RestartProof:raise ledger.ResourceNotFound()
+            return rid,None,archive[rid].model_dump(mode='json')
+        with patch.object(ledger,'committed_resource',side_effect=read), \
+             patch.object(ledger,'close_receipt',return_value=receipt), \
+             patch.object(ledger.research_stability,'paper_signals',return_value=self.batch), \
+             patch.object(ledger.ratings,'saved_rating',return_value=SimpleNamespace(evidence={})), \
+             patch.object(ledger,'plan_receipt',return_value=receipt), \
+             patch.object(ledger.price_quality,'read_board',return_value=(16,None,{})), \
+             patch.object(ledger.price_quality.Board,'model_validate'), \
+             patch.object(ledger,'mark',return_value=totals(modern)):
+            def check():
+                return ledger.audited_day((ledger.PREFIX+'day:'+str(day),1,21),self.policy,first=True)['status']
+            self.assertEqual(check(),'awaiting_restart')
+            for field in ('total_cost_usd','max_drawdown_pct','nav_usd'):
+                with self.subTest(field=field):
+                    archive[21]=original.model_copy(update={field:nextafter(getattr(original,field),-inf)})
+                    self.assertEqual(check(),'problem')
+            archive[21]=original.model_copy(deep=True)
+            archive[21].fills[0]['quantity']+=.01
+            self.assertEqual(check(),'problem')
+
     def test_acceptance_replays_pinned_rebalance_and_requires_restart_proof(self):
         prices={'SPY.US':(100,100,101,101),'KO.US':(100,100,110,110),'XLK.US':(200,200,195,195)}
         prior=self.mark(self.entry,None,self.receipt(),prices)

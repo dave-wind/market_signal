@@ -273,6 +273,20 @@ def close_receipt(row):
     return confirmed(committed_resource(key,Receipt,rid)[2],seen)
 
 
+def _legacy_entry_totals(replay: Day, prior: Day) -> Day:
+    """Replay the original entry's left-to-right addition, independent of Python's sum."""
+    holdings = 0.0
+    for amount in replay.positions_usd.values():
+        holdings += amount
+    nav = replay.cash_usd + holdings
+    peak = max(prior.peak_usd, nav)
+    return replay.model_copy(update={
+        'nav_usd': nav,
+        'peak_usd': peak,
+        'max_drawdown_pct': min(prior.max_drawdown_pct, 100 * (nav / peak - 1)),
+    })
+
+
 def audited_day(link, policy, *, first):
     if not link:return {'status':'pending'}
     key,count,revision=link
@@ -299,6 +313,10 @@ def audited_day(link, policy, *, first):
             raise ValueError('建仓或调仓的前日持仓不对应')
         audit=price_quality.Board.model_validate(price_quality.read_board(row.day,row.price_revision)[2])
         recheck=mark(policy,row.day,row.prior_revision,prior,row.receipt_revision,receipt,row.price_revision,audit,row.recorded_at)
+        if first and row!=recheck:
+            # The archived opening trade predates compensated float summation.
+            # Require exact equality of the entire replay under either algorithm.
+            recheck=_legacy_entry_totals(recheck,prior)
         if row!=recheck or abs(row.nav_usd-row.cash_usd-sum(row.positions_usd.values()))>1e-6:
             raise ValueError('原始成交、费用或净值无法复算')
         result=dict(day=row.day,revision=revision,rating=row.active_rating,price_revision=row.price_revision,

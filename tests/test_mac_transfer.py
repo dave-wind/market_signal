@@ -1,7 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import os
 import tarfile
 
@@ -10,6 +10,23 @@ import export_mac
 
 
 class TransferTests(TestCase):
+    def test_existing_mac_schema_requires_explicit_opt_in_and_matching_collation(self):
+        dbcheck.check_mac_target(Mock(return_value=""))
+        with self.assertRaises(ValueError):
+            dbcheck.check_mac_target(Mock(return_value="utf8mb4_0900_ai_ci"))
+        for collation in ("", "utf8mb4_general_ci"):
+            with self.subTest(collation=collation), self.assertRaises(ValueError):
+                dbcheck.check_mac_target(Mock(return_value=collation), use_empty=True)
+
+    def test_mac_schema_must_be_empty_including_non_table_objects(self):
+        empty = ["utf8mb4_0900_ai_ci", "0", "0", "0", "0"]
+        dbcheck.check_mac_target(Mock(side_effect=empty), use_empty=True)
+        for i, catalog in enumerate(("tables", "routines", "events", "triggers"), 1):
+            counts = empty.copy()
+            counts[i] = "1"
+            with self.subTest(catalog=catalog), self.assertRaisesRegex(ValueError, catalog):
+                dbcheck.check_mac_target(Mock(side_effect=counts), use_empty=True)
+
     def test_private_bundle_and_revision_checks(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)/"source"
