@@ -1,6 +1,7 @@
 """Small fixed research queries. No user-controlled endpoints or model execution."""
 
 from datetime import date, datetime, timedelta, timezone
+import json
 import re
 
 from . import feishu_push as push, ratings, sector_news
@@ -8,7 +9,7 @@ from .resource_store import committed_resource, ResourceUnavailable
 
 HELP = [
     '直接在群里选择 @dave 提问，通常每 10 秒检查，连续提问时每 3 秒检查。只发 @dave 可以再看这个菜单。',
-    '评级矩阵 · 近 10 天行业评级、最近 5 个交易日的个股评级、苹果和特斯拉近两周评级变化。点开图片可放大。',
+    '评级矩阵 · 近 10 天行业评级、最近 5 个交易日的个股评级、苹果和特斯拉近两周评级变化。表格可翻页，最近日期在前。需要大图时加“发图片”。',
     '涨跌曲线 · 苹果和特斯拉近 20 个交易日走势。按同一组已核验的收盘价比较。',
     '市场与行情 · 最近大盘怎么样？美股什么时候开盘？NVDA 现在多少钱？',
     '个股与风险 · 苹果和特斯拉谁更强？英伟达的财报和估值？TSLA 短线趋势、评级历史、反证条件？',
@@ -191,6 +192,8 @@ def _symbols(query, book):
                 'OR',
                 'NEWS',
                 'TODAY',
+                'JSON',
+                'PNG',
                 'ABOUT',
             }
         ):
@@ -331,6 +334,7 @@ def _short(symbols):
 def _compare(book, symbols):
     lines = []
     returns = {}
+    records = []
     for sym in symbols:
         row = next((c for c in book.cards if c.id == sym), None)
         prices = book.evidence.get('prices', {}).get(sym)
@@ -342,9 +346,14 @@ def _compare(book, symbols):
             returns[sym] = prices['return_20d']
         excess = prices.get('excess_20d_pp')
         relative = f'{excess:+.2f} 个百分点' if excess is not None else '缺数'
-        lines.append(
-            f'{sym} · 20 日 {push.pct(prices.get("return_20d"))} · 相对 SPY {relative} · '
-            f'63 日 {push.pct(prices.get("return_63d"))} · 未来评级 {grade}'
+        records.append(
+            dict(
+                symbol=sym,
+                short=push.pct(prices.get('return_20d')),
+                relative=relative,
+                long=push.pct(prices.get('return_63d')),
+                grade=grade,
+            )
         )
     if len(returns) == len(symbols):
         low, high = min(returns.values()), max(returns.values())
@@ -358,7 +367,30 @@ def _compare(book, symbols):
     lines.append(
         f'使用同一版 #{book.revision_id}，日线截至 {book.source_session}。历史表现与未来 20 日判断分列。'
     )
-    return card('Dave 同期比较', lines)
+    reply = card('Dave 同期比较', lines)
+    if records:
+        columns = [
+            dict(name=k, display_name=name, data_type='text', width=width)
+            for k, name, width in (
+                ('symbol', '标的', '100px'),
+                ('short', '近20日', '88px'),
+                ('relative', '相对SPY', '135px'),
+                ('long', '近63日', '88px'),
+                ('grade', '未来评级', '90px'),
+            )
+        ]
+        reply['card']['elements'].insert(
+            -1,
+            dict(
+                tag='table',
+                page_size=len(records),
+                row_height='low',
+                freeze_first_column=True,
+                columns=columns,
+                rows=records,
+            ),
+        )
+    return reply
 
 
 def _brief(query):
@@ -382,18 +414,6 @@ def _brief(query):
             f'简报 #{rid} · {_bj(report.created_at)} 北京时间',
         ],
     )
-
-
-def _sector(book):
-    from .crypto_market import THEMES
-
-    sectors = [c for c in book.cards if c.scope == 'sector' and c.id not in THEMES]
-    lines = [
-        f'{c.name} {c.id} · {c.grade}/5' if c.grade else f'{c.name} · 资料不足'
-        for c in sorted(sectors, key=lambda x: -(x.grade or 0))
-    ]
-    lines.append(f'未来 20 个交易日相对 SPY · 评级 #{book.revision_id} · 日线截至 {book.source_session}')
-    return card('Dave 行业评级', lines)
 
 
 def _special(query):
@@ -481,11 +501,27 @@ def _special(query):
         )
 
 
+def _bounded(reply):
+    # Keep a single message. If combined visuals exceed the budget, retain their summaries.
+    parts = reply['card']['elements']
+
+    def size(value):
+        return len(json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode())
+
+    while size(reply) > push.MAX_BYTES:
+        visuals = [(size(e), i) for i, e in enumerate(parts) if e['tag'] in ('table', 'chart', 'img')]
+        if not visuals:
+            return card('Dave 研究问答', ['内容较长，请缩短日期范围或分开提问。'])
+        _, index = max(visuals)
+        parts[index] = card('', ['图表较长，已保留摘要。可单独查询更短区间。'])['card']['elements'][0]
+    return reply
+
+
 def answer(query, *, app=None):
     """Keep a compound question in a single reply without echoing the group text."""
     questions = [q.strip() for q in re.split(r'[？?；;\n]+', query) if q.strip()]
     if len(questions) < 2:
-        return _one(questions[0] if questions else '', app=app)
+        return _bounded(_one(questions[0] if questions else '', app=app))
     if len(questions) > 3:
         return menu('请把问题分成几条，每条最多三个问题。')
     combined = card('Dave 研究问答', [])
@@ -495,16 +531,17 @@ def answer(query, *, app=None):
             block = _one(part, app=app)['card']
             title = f'{number}. ' + block['header']['title']['content'].split('｜')[-1]
             parts.extend(card('', [title])['card']['elements'])
-            parts.extend(element for element in block['elements'] if element['tag'] == 'img')
-            values = [
-                element['text']['content'] for element in block['elements'] if element['tag'] == 'div'
-            ]
-            if len(values) > 6:
-                values = [*values[:4], '单独提问可查看完整清单。', values[-1]]
-            parts.extend(card('', [v[:180] for v in values])['card']['elements'])
+            elements = block['elements']
+            if len(elements) > 7 and all(e['tag'] == 'div' for e in elements):
+                elements = [
+                    *elements[:4],
+                    *card('', ['单独提问可查看完整清单。'])['card']['elements'],
+                    elements[-1],
+                ]
+            parts.extend(elements)
         except (LookupError, ValueError, ResourceUnavailable):
             parts.extend(card('', [f'{number}. 暂时没有可核验的资料。'])['card']['elements'])
-    return combined
+    return _bounded(combined)
 
 
 def _one(query, *, app=None):
@@ -535,13 +572,11 @@ def _one(query, *, app=None):
         return menu('一次最多查询 5 个代码，请分批提问。')
     day = re.search(r'(20\d\d)[年/-](\d{1,2})[月/-](\d{1,2})日?', query)
     pin = re.search(r'(?:#|版本|评级编号)\s*([1-9]\d{0,11})', query)
-    from .feishu_matrix import matrix_elements, requested, prices_requested, price_elements
+    from .feishu_matrix import matrix_elements, requested, prices_requested, price_elements, wants_image
 
     def with_chart(reply, targets):
-        if app:
-            elements = matrix_elements(query, targets, now, app)
-            if any(e['tag'] == 'img' for e in elements):
-                reply['card']['elements'][:0] = elements
+        if wants_image(query):
+            reply['card']['elements'][:0] = matrix_elements(query, targets, now, app)
         return reply
 
     if not pin and prices_requested(query):
@@ -610,5 +645,7 @@ def _one(query, *, app=None):
     if re.search('半导体|芯片|算力|机器人|电力能源', query):
         return _brief(query.replace('芯片', '半导体').replace('算力', 'AI 算力'))
     if re.search('板块|行业', query):
-        return with_chart(_sector(book), [])
+        response = card('Dave 行业评级', [])
+        response['card']['elements'] = matrix_elements(query, [], now, app)
+        return response
     return menu('暂时没匹配到明确的研究问题，可以从下面选一项。')

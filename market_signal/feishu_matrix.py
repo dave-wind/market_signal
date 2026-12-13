@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 from functools import lru_cache
 from io import BytesIO
+import json
 import math
 from pathlib import Path
 import re
@@ -268,8 +269,107 @@ def _summary(rows, columns):
     return f'{day:%m-%d} 有记录 {len(snapshot)}/{len(rows)} 项，4–5 档 {up} 项，1–2 档 {down} 项。'
 
 
+# Keep the existing JSON 1.0 envelope for both webhook cards and in-chat replies.
+def wants_image(query):
+    if re.search('不要图|不发图|不用图|不要大图|不需要图|别发图|JSON|原生', query, re.I):
+        return False
+    return bool(
+        re.search(
+            '(?:发|用|要|转成|导出|生成|看)(?:一张)?图片|图片版|图片格式|大图|原图|高清图|截图|PNG',
+            query,
+            re.I,
+        )
+    )
+
+
+def _cell(point, colored):
+    if point.status == 'missing':
+        return '—'
+    if point.status == 'unrated' or point.grade is None:
+        return '?'
+    value = str(point.grade)
+    if not colored or point.grade == 3:
+        return value
+    color = {1: 'red', 2: 'orange', 4: 'turquoise', 5: 'green'}[point.grade]
+    return [{'text': value, 'color': color}]
+
+
+def _ticker(row):
+    return 'SPY' if row.symbol == ratings.MARKET else row.symbol.removesuffix('.US')
+
+
+def _table(rows, columns, colored):
+    # Long histories read down the page, avoiding 60 date columns on a phone.
+    vertical = len(columns) > 14 or (len(rows) <= 3 and len(columns) > 5)
+    indices = list(reversed(columns))
+    dates = [rows[0].points[i].date for i in indices]
+    if vertical:
+        headers = [_ticker(row) for row in rows]
+        values = [(day.isoformat(), [row.points[i] for row in rows]) for day, i in zip(dates, indices)]
+    else:
+        headers = [day.strftime('%m-%d') for day in dates]
+        values = [(f'{_ticker(row)} · {row.name}', [row.points[i] for i in indices]) for row in rows]
+    keys = [f'd{i}' for i in range(len(headers))]
+    fields = [
+        dict(
+            name='row',
+            display_name='纽约日期' if vertical else '研究标的',
+            data_type='text',
+            width='112px' if vertical else '152px',
+        )
+    ]
+    fields.extend(
+        dict(
+            name=k,
+            display_name=h,
+            data_type='options' if colored else 'text',
+            width='80px',
+            horizontal_align='center',
+        )
+        for k, h in zip(keys, headers)
+    )
+    records = [
+        dict(row=name, **{key: _cell(pt, colored) for key, pt in zip(keys, points)})
+        for name, points in values
+    ]
+    return dict(
+        tag='table',
+        page_size=min(len(records), 5),
+        row_height='low',
+        freeze_first_column=True,
+        columns=fields,
+        rows=records,
+    )
+
+
+def native_table(rows, columns):
+    table = _table(rows, columns, True)
+    if len(json.dumps(table, ensure_ascii=False, separators=(',', ':')).encode()) > 15500:
+        table = _table(rows, columns, False)
+    return table
+
+
+def native_line(days, paths):
+    points = [
+        {'日期': day.strftime('%m-%d'), '标的': symbol.removesuffix('.US'), '涨跌%': round(value, 4)}
+        for symbol, values in paths.items()
+        for day, value in zip(days, values)
+    ]
+    spec = dict(
+        type='line',
+        data={'values': points},
+        xField='日期',
+        yField='涨跌%',
+        seriesField='标的',
+        legends=dict(visible=True, orient='bottom'),
+        point=dict(visible=False),
+        color=['#127655', '#b64430', '#3059ae', '#a16207', '#85469d'],
+    )
+    return dict(tag='chart', chart_spec=spec, aspect_ratio='2:1', height='180px', preview=True)
+
+
 def matrix_elements(query, symbols, now, app):
-    """Upload only generated charts. No raw group message is included in images or captions."""
+    """Native table by default. PNG uploads require an explicit request."""
 
     def line(content):
         return {'tag': 'div', 'text': {'tag': 'plain_text', 'content': content}}
@@ -283,32 +383,26 @@ def matrix_elements(query, symbols, now, app):
     elements = []
     begin = rows[0].points[columns[0]].date
     end = rows[0].points[columns[-1]].date
-    try:
-        if not app:
-            raise AppError('no_upload')
-        for section, indices in pages(rows, columns):
-            key = app.upload_matrix(render(section, indices))
-            elements.append(
-                {
-                    'tag': 'img',
-                    'img_key': key,
-                    'alt': {'tag': 'plain_text', 'content': '每日评级矩阵'},
-                    'mode': 'fit_horizontal',
-                    'preview': True,
-                }
-            )
-    except (AppError, OSError, ImportError):
-        elements = [
-            line(
-                f'{begin} 至 {end} · 评级图暂不可用，按日期从早到晚显示最近 {min(15, len(columns))} 列。'
-            )
-        ]
-        for row in rows[:24]:
-            values = [
-                str(p.grade) if p.grade else '?' if p.status == 'unrated' else '—'
-                for p in (row.points[i] for i in columns[-15:])
-            ]
-            elements.append(line(row.name + '  ' + ' '.join(values)))
+    if wants_image(query) and app:
+        try:
+            for section, indices in pages(rows, columns):
+                key = app.upload_matrix(render(section, indices))
+                elements.append(
+                    dict(
+                        tag='img',
+                        img_key=key,
+                        alt=dict(tag='plain_text', content='每日评级矩阵'),
+                        mode='fit_horizontal',
+                        preview=True,
+                    )
+                )
+        except (AppError, OSError, ImportError):
+            elements.clear()
+    if not elements:
+        elements.append(
+            line(f'{begin} 至 {end} · 纽约日期倒序 · 1 强烈看淡至 5 强烈看好 · — 无记录 · ? 资料不足')
+        )
+        elements.append(native_table(rows, columns))
     elements.append(line(_summary(rows, columns)))
     if missing:
         elements.append(line('该区间无记录 · ' + '、'.join(missing)))
@@ -434,7 +528,7 @@ def price_elements(query, symbols, now, app):
     if not requested_symbols.intersection(paths):
         return [line('指定区间没有足够的连续核验收盘价，未跨越缺口计算。')]
     out = []
-    if app:
+    if wants_image(query) and app:
         try:
             key = app.upload_matrix(render_paths(days, paths))
             out.append(
@@ -448,6 +542,9 @@ def price_elements(query, symbols, now, app):
             )
         except (AppError, OSError, ImportError):
             pass
+    if not out:
+        out.append(line('累计涨跌幅（%） · 首个收盘为 0%'))
+        out.append(native_line(days, paths))
     out.append(line('  ·  '.join(f'{k} {v[-1]:+.2f}%' for k, v in paths.items())))
     out.append(line(f'已核验 {days[0]} 至 {days[-1]}，{len(days)} 个前复权收盘点 · 价格版本 #{rid}。'))
     if missing:

@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
+import json
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import TestCase, skipUnless
@@ -94,7 +95,67 @@ class MatrixTests(TestCase):
         self.assertEqual(paths['A.US'][:2], [0.0, 0.0])
         self.assertAlmostEqual(paths['A.US'][-1], 10)
 
-    def test_image_fallback_and_multi_question_response(self):
+    def test_table_labels_and_direction_match_historical_points(self):
+        rows = [row(f'S{i}.US') for i in range(11)]
+        table = matrix.native_table(rows, list(range(7)))
+        self.assertEqual(table['page_size'], 5)
+        self.assertTrue(table['freeze_first_column'])
+        self.assertEqual(
+            [c['display_name'] for c in table['columns'][1:]], [f'12-{i:02}' for i in range(13, 6, -1)]
+        )
+        data = table['rows'][0]
+        self.assertEqual([data['d0'], data['d1'], data['d4']], ['?', '—', '3'])
+        self.assertEqual(data['d2'][0]['text'], '5')
+        self.assertEqual(data['d6'][0]['color'], 'red')
+        self.assertEqual(len(table['rows']), 11)
+
+    def test_long_matrix_keeps_every_date_and_fits_the_budget(self):
+        rows = [row(f'S{i}.US') for i in range(20)]
+        for series in rows:
+            series.points = [
+                NS(date=TODAY - timedelta(days=i), grade=5, status='rated') for i in reversed(range(60))
+            ]
+        table = matrix.native_table(rows, list(range(60)))
+        self.assertEqual(len(table['rows']), 60)
+        self.assertEqual(table['rows'][0]['row'], str(TODAY))
+        self.assertEqual(len(table['columns']), 21)
+        self.assertEqual(table['rows'][-1]['d19'], '5')
+        self.assertLess(len(json.dumps(table, ensure_ascii=False, separators=(',', ':')).encode()), 19500)
+
+    def test_native_line_preserves_series_and_signed_returns(self):
+        chart = matrix.native_line(
+            [TODAY - timedelta(days=1), TODAY], {'SPY.US': [0, 1.25], 'KO.US': [0, -2.5]}
+        )
+        self.assertEqual(chart['tag'], 'chart')
+        spec = chart['chart_spec']
+        self.assertEqual(spec['type'], 'line')
+        self.assertEqual(
+            [(v[spec['seriesField']], v[spec['yField']]) for v in spec['data']['values']],
+            [('SPY', 0), ('SPY', 1.25), ('KO', 0), ('KO', -2.5)],
+        )
+
+    def test_compound_answers_keep_native_elements_and_avoid_uploads(self):
+        bot = MagicMock()
+        with (
+            patch.object(matrix, 'select', return_value=([row('KO.US')], list(range(7)), [])),
+            patch.object(matrix.ratings, 'saved_rating', return_value=NS(cards=[])),
+            patch.object(
+                matrix, 'price_elements', return_value=[matrix.native_line([TODAY], {'KO.US': [0]})]
+            ),
+        ):
+            reply = research.answer('KO 近7天评级；KO走势', app=bot)
+            tags = [e['tag'] for e in reply['card']['elements']]
+            self.assertEqual(tags.count('table'), 1)
+            self.assertEqual(tags.count('chart'), 1)
+            self.assertNotIn('img', tags)
+            self.assertEqual(
+                next(e for e in reply['card']['elements'] if e['tag'] == 'table')['rows'][0]['row'],
+                str(TODAY),
+            )
+            research.answer('不要图片，KO评级矩阵', app=bot)
+            bot.upload_matrix.assert_not_called()
+
+    def test_png_is_opt_in_and_failed_upload_uses_native_table(self):
         bot = MagicMock()
         bot.upload_matrix.return_value = 'img_fixture'
         with (
@@ -102,11 +163,20 @@ class MatrixTests(TestCase):
             patch.object(matrix, 'render', return_value=b'chart'),
             patch.object(matrix.ratings, 'saved_rating', return_value=NS(cards=[])),
         ):
-            reply = research.answer('KO 近7天评级；帮助', app=bot)
+            reply = research.answer('KO 近7天评级发图片；帮助', app=bot)
             elements = reply['card']['elements']
             self.assertEqual([v['tag'] for v in elements].count('img'), 1)
             bot.upload_matrix.assert_called_once_with(b'chart')
             bot.upload_matrix.side_effect = feishu_app.AppError('app_rate_limit')
-            reply = research.answer('KO 评级历史', app=bot)
-            self.assertIn('1 2 3 4 5 — ?', str(reply))
+            reply = research.answer('KO 评级历史发图片', app=bot)
+            self.assertIn('table', [e['tag'] for e in reply['card']['elements']])
             self.assertNotIn('img_key', str(reply))
+
+    def test_oversized_multi_question_keeps_summaries_in_one_card(self):
+        block = research.card('图表', ['同日摘要'])
+        block['card']['elements'].append({'tag': 'chart', 'chart_spec': {'data': 'x' * 12000}})
+        with patch.object(research, '_one', return_value=block):
+            result = research.answer('甲；乙；丙')
+        self.assertEqual(str(result).count('同日摘要'), 3)
+        self.assertEqual(str(result).count('图表较长'), 2)
+        self.assertLess(len(json.dumps(result, ensure_ascii=False).encode()), 19500)
