@@ -1,6 +1,7 @@
 (() => {
   'use strict';
-  const {node,put,button,api,when,pct,setLedger}=UI;
+  const {node,put,button,api,pct,setLedger}=UI;
+  const when=v=>v?new Date(v).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' 北京':'时间暂缺';
   const sessions={regular:'常规交易',pre_market:'盘前交易',post_market:'盘后交易',overnight:'夜盘交易'};
   const traded={Suspend:'停牌',Halted:'暂停交易'};
   const arrows={up:'▲ ',down:'▼ ',flat:'平盘 '};

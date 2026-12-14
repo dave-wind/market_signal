@@ -9,6 +9,7 @@ from time import monotonic
 import httpx
 
 from . import feishu_push as push
+from . import dave_dialog
 from .feishu_research import answer, card
 from .feishu_app import AppError, MESSAGE_ID
 from .market_context import ROOT
@@ -65,8 +66,8 @@ def question(item, chat, bot_id):
             if m.get('key'):
                 msg = msg.replace(m['key'], ' ')
         msg = re.sub(r'@?dave|@_user_\d+', ' ', msg, flags=re.I).strip()
-        if len(msg) > 500:
-            return '帮助'
+        if len(msg) > 1000:
+            return '提问超长'
         return msg
     except (TypeError, KeyError, AttributeError, ValueError):
         return None
@@ -95,6 +96,8 @@ def status(bot):
         current = 'stale'
     return dict(
         interval_seconds=saved.get('interval', POLL_SECONDS),
+        gpt_enabled=bot.dave_gpt,
+        last_answer_mode=saved.get('last_answer_mode'),
         state=current,
         checked_at=saved.get('checked_at'),
         answered=saved.get('answered', 0),
@@ -113,6 +116,7 @@ def poll(bot, stop):
     """Only retain the watermark and counters. Re-read overlapping pages after outages."""
     now = datetime.now(timezone.utc)
     app = bot.app
+    dave_dialog.expire()
     end = int(now.timestamp())
     saved = _state(app)
     first = saved.get('enabled_at', end)
@@ -124,6 +128,7 @@ def poll(bot, stop):
         checked_at=now.isoformat(),
         answered=0,
         last_answered_at=saved.get('last_answered_at'),
+        last_answer_mode=saved.get('last_answer_mode'),
         state='ok',
     )
     retry = False
@@ -149,8 +154,13 @@ def poll(bot, stop):
                 if receipt and receipt.retry_at and receipt.retry_at > now:
                     retry = True
                     continue
+                memory = {}
                 try:
-                    payload = answer(query, app=app)
+                    if bot.dave_gpt:
+                        thread = dave_dialog.conversation(app, item['sender'].get('id'), query)
+                        payload, memory = dave_dialog.respond(query, app, thread)
+                    else:
+                        payload = answer(query, app=app)
                 except (ResourceUnavailable, LookupError, ValueError, TypeError):
                     payload = card('Dave 查询', ['暂时没有可核验的资料，请稍后再查。'])
                 except Exception as exc:
@@ -161,6 +171,10 @@ def poll(bot, stop):
                     0, bot, payload, lambda at, until=deadline: at >= until, reply_to=mid
                 )
                 if result['status'] == 'sent':
+                    if memory:
+                        thread.remember(**memory)
+                    title = payload['card']['header']['title']['content']
+                    state['last_answer_mode'] = 'gpt' if 'GPT 研究解读' in title else 'local'
                     state['answered'] += 1
                     state['last_answered_at'] = datetime.now(timezone.utc).isoformat()
                 else:
@@ -177,9 +191,9 @@ def poll(bot, stop):
         log.warning('Feishu question poll deferred (%s)', type(exc).__name__)
     if state['state'] != 'ok':
         state['interval'] = min(300, max(30, saved.get('interval', POLL_SECONDS) * 2))
-    elif state['last_answered_at'] and now - datetime.fromisoformat(
-        state['last_answered_at']
-    ) < timedelta(minutes=2):
+    elif state['last_answered_at'] and now - datetime.fromisoformat(state['last_answered_at']) < timedelta(
+        minutes=2
+    ):
         state['interval'] = ACTIVE_SECONDS
     else:
         state['interval'] = POLL_SECONDS

@@ -29,6 +29,16 @@
     const body=put(box,'div',null,'brief-body');
     for(const x of card.elements){
       if(x.tag==='hr')put(body,'hr');
+      else if(x.tag==='table'){
+        const rows=x.rows.map(row=>x.columns.map(col=>{
+          const value=row[col.name];
+          if(!Array.isArray(value))return value;
+          const tag=node('strong',value.map(v=>v.text).join(' · '),'brief-grade');
+          tag.dataset.color=value[0]?.color;
+          return tag;
+        }));
+        body.append(table(x.columns.map(col=>col.display_name),rows));
+      }
       else if(x.tag==='note')put(body,'small',x.elements[0].content);
       else if(x.tag==='div'){
         const p=put(body,'p');
@@ -133,10 +143,11 @@
         const chat=put(side,'section',null,'panel');
         put(chat,'h2','Dave 群问答');
         put(chat,'p','在群里选择 @dave 查看菜单，或直接提问。例如“苹果和特斯拉谁更强？”');
+        if(info.gpt_enabled)put(chat,'p','GPT 研究解读已启用 · 同一提问人可继续追问，闲置一小时后清空。','hint');
         const state={ok:'轮询正常',starting:'等待首次检查',missing_group_scope:'缺少群消息权限',missing_app:'应用配置不完整',stale:'轮询已超时'};
         put(chat,'p',(state[info.state]||'检查异常 · '+info.state)+(info.checked_at?' · '+bj(info.checked_at)+' 北京':''),'hint');
         if(info.interval_seconds)put(chat,'p','每 '+info.interval_seconds+' 秒检查一次 · 本轮已答 '+info.answered+' 条','hint');
-        if(info.last_answered_at)put(chat,'p','最近回复 '+bj(info.last_answered_at)+' 北京','hint');
+        if(info.last_answered_at)put(chat,'p','最近回复 '+bj(info.last_answered_at)+' 北京'+(info.last_answer_mode==='gpt'?' · GPT 解读':info.last_answer_mode==='local'?' · 本机查询':''),'hint');
       }
       const scan=put(side,'section',null,'panel');
       put(scan,'h2','新闻覆盖');

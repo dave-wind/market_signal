@@ -545,7 +545,7 @@ def compute(q):
         from .sector_digest import read
         rid,report=read(q.brief_revision)
         snap=report.snapshot
-        evidence=snap.model_dump(mode='json',exclude={'revisions','reports'})
+        evidence=snap.model_dump(mode='json',exclude={'revisions','reports','rating_changes'})
         evidence['news']=[{k:r[k] for k in ('id','topics','title','published_at','source')} for r in snap.reports]
         return snap.price_day,dict(briefing=rid),evidence,[] if evidence['news'] else ['缺少合资格新闻']
     if isinstance(q,ThesisReview):return thesis_question(q)

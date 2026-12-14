@@ -15,6 +15,8 @@ def run():
     from market_signal.api import app
     previous=os.environ['MARKET_SIGNAL_DB_NAME']
     rid,reference=digest.read()
+    panel=digest.briefing_ratings.freeze('mid',datetime.now(timezone.utc),reference.snapshot.industries)
+    assert panel.rows and not panel.gaps
     temporary='quant_sector_verify_'+uuid4().hex[:14]
     configured=feishu.Bot(webhook_url='https://open.feishu.cn/open-apis/bot/v2/hook/'+'x'*36)
     with connect_from_env() as admin:
@@ -24,7 +26,7 @@ def run():
             with connect_from_env() as db:db_schema.initialize(db,['msr_v1_resource','msr_v1_analysis_job','msr_v1_analysis_worker'])
             cfg=news.settings()
             now=datetime.now(timezone.utc)
-            sample=reference.snapshot.model_copy(update={'period':'mid','cutoff':now,'triggers':[]})
+            sample=reference.snapshot.model_copy(update={'period':'mid','cutoff':now,'triggers':[],'rating_changes':panel})
             answer=reference.analysis.model_copy(update={'urgent':False})
             # A synthetic slot, never inserted into the operator's DB. The actual wall clock is untouched.
             with patch.object(news,'due',return_value=('mid',now,now+timedelta(minutes=10))),\
@@ -47,6 +49,10 @@ def run():
                 pin=job.result_revision
                 preview=client.post('/v1/research/feishu/push',json={'dry_run':True,'revision':pin})
                 assert preview.status_code==200 and sink.call_count==0
+                payload=preview.json()['payload']
+                tables=[e for e in payload['card']['elements'] if e['tag']=='table']
+                assert len(tables)==len({r.group for r in panel.rows})
+                assert 'rating_changes' not in json.loads(api.call_args.args[2])
                 current=datetime.now(timezone.utc)
                 clock.reconcile(cfg,current)
                 clock.reconcile(cfg,current+timedelta(seconds=15))
@@ -55,10 +61,11 @@ def run():
                     packets=list(workers.map(lambda _:feishu.push(pin),range(6)))
                 assert len(set(p['at'] for p in packets))==1 and packets[0]['status']=='sent'
                 assert api.call_count==sink.call_count==1
+                assert sink.call_args.args[1]==payload
                 assert feishu.receipt(pin).attempt==1
                 print(json.dumps({'status':'passed','reference':rid,'admissions':6,'model_calls':api.call_count,
                     'automatic_passes':2,'duplicate_pushes':len(packets),'sink_deliveries':sink.call_count,
-                    'external_requests':0,'original_db_untouched':True}))
+                    'rating_tables':len(tables),'external_requests':0,'original_db_untouched':True}))
         finally:
             os.environ['MARKET_SIGNAL_DB_NAME']=previous
             assert temporary!=previous and temporary.startswith('quant_sector_verify_')

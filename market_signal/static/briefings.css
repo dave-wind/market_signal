@@ -34,4 +34,10 @@
 .brief-body a{color:#175bcc}
 .brief-body hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 .brief-body .brief-line{margin-top:11px}
+.brief-body .tablewrap{max-height:240px;overflow:auto;margin:4px 0 15px}
+.brief-body .tablewrap :is(td,th){white-space:nowrap;font-size:12px;padding:8px}
+.brief-body .tablewrap th{position:sticky;top:0;background:var(--wash);z-index:1}
+.brief-body .brief-grade{padding:3px 6px;border-radius:5px}
+.brief-body .brief-grade[data-color=green]{background:var(--up-soft);color:var(--up)}
+.brief-body .brief-grade[data-color=red]{background:var(--down-soft);color:var(--down)}
 @media(max-width:860px){.brief-grid{grid-template-columns:minmax(0,1fr);gap:14px}.brief-card header,.brief-body{padding:13px 15px}.brief-card header{font-size:16px}.brief-body p{font-size:14px}}

@@ -125,6 +125,7 @@ class SectorTests(TestCase):
 
     def test_job_generation_validates_model_and_freezes(self):
         r=fixture()
+        r.snapshot.rating_changes=digest.briefing_ratings.Panel(model_version='local',baseline='private baseline',rows=[],gaps=[])
         cfg=news.settings()
         now=datetime.now(timezone.utc)
         task=news.BriefTask(period='manual',day=now.date(),bucket='test',deadline=now+timedelta(minutes=5),
@@ -142,11 +143,36 @@ class SectorTests(TestCase):
             key,rev=digest.publish(task,lambda *x:None)
             self.assertEqual(values[key]['input_revision'],5)
             self.assertEqual(values[key]['analysis']['lead_id'],'a')
+            self.assertEqual(values[key]['snapshot']['rating_changes']['baseline'],'private baseline')
+            self.assertNotIn('rating_changes',json.loads(remote.call_args.args[2]))
             digest.publish(task,lambda *x:None)
             remote.assert_called_once()
 
 
 class FeishuTests(TestCase):
+    def test_manual_midday_makeup_keeps_the_real_cutoff_and_separate_identity(self):
+        moment=datetime(2026,12,14,17,16,tzinfo=timezone.utc)
+        planned=news.schedule(moment.astimezone(news.NY).date())['mid']
+        self.assertIsNone(news.due(moment))
+        report=fixture()
+        report.snapshot.period='mid'
+        report.snapshot.cutoff=moment
+        report.created_at=moment+timedelta(seconds=6)
+        with patch.object(schedule,'deepseek_agent',return_value=Obj(model='fixture')):
+            task=schedule.make(news.settings(),'mid','manual-makeup:'+planned.isoformat(),
+                               moment+timedelta(minutes=15),moment)
+        original=task.model_copy(update={'bucket':planned.isoformat()})
+        self.assertNotEqual(digest.identity(task),digest.identity(original))
+        self.assertIsNone(original.makeup_for)
+        with patch.object(digest,'read',return_value=(555,report)),patch.object(feishu,'receipt',return_value=None),\
+             patch('market_signal.research_jobs.result_job',return_value=Obj(task=task)),patch.object(feishu,'transmit') as send:
+            body=feishu.push(555,dry_run=True)['payload']['card']
+            self.assertIn('盘中补报',body['header']['title']['content'])
+            self.assertIn('00:30',body['elements'][0]['text']['content'])
+            self.assertIn('01:16:00',body['elements'][0]['text']['content'])
+            self.assertNotIn('盘中补报',feishu.card(report,555)['card']['header']['title']['content'])
+            send.assert_not_called()
+
     def test_webhook_ignores_local_app_credentials_and_rejects_other_fields(self):
         config=dict(webhook_url=URL,app_id='app-example',app_secret='unused-example',chat_id='chat-example')
         with patch.dict(feishu.os.environ,{},clear=True),patch.object(feishu,'ROOT') as root:

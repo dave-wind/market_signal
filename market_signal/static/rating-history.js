@@ -91,6 +91,7 @@
   }
   async function schedule(parent,ctx){
     const host=put(parent,'section',null,'panel');
+    const bj=stamp=>stamp?new Date(stamp).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' 北京':'时间暂缺';
     try{
       const state=await api('/v1/research/rating-schedule',{signal:ctx.signal,force:ctx.force});if(!ctx.alive())return;
       const bar=put(host,'div',null,'bar');
@@ -108,11 +109,11 @@
       const names={waiting:'等待窗口',due:'等待入队',missed:'已错过窗口',queued:'已排队',running:'执行中',retry_wait:'等待重试',waiting_manual:'等待 Codex 接管',succeeded:'已保存',failed:'未完成'};
       const today=state.day_research;
       if(today){
-        const line=put(host,'p',today.status==='succeeded'?'今日研判已保存 · '+when(today.rating_published_at):'今日研判 · '+(names[today.status]||today.status));
+        const line=put(host,'p',today.status==='succeeded'?'今日研判已保存 · '+bj(today.rating_published_at):'今日研判 · '+(names[today.status]||today.status));
         line.append(node('span',' · '),link(today.status==='succeeded'?'查看今日研判 →':'查看研判进度 →','/market'+(today.status==='succeeded'?'?revision='+today.result_revision:''),'text-link'));
       }
       put(host,'p',state.windows.length?state.windows.map(row=>(row.slot==='pre'?'盘前参考':slots[row.slot])+'：'+(row.slot==='pre'&&row.status==='missed'?'未生成':names[row.status]||row.status)).join(' · '):'纽约今日休市');
-      put(host,'small','下次定时窗口 '+when(state.next_run_at),'meta');
+      put(host,'small','下次定时窗口 '+bj(state.next_run_at)+' · '+when(state.next_run_at)+' · 矩阵按纽约交易日期归档','meta');
       state.windows.filter(row=>row.error).forEach(row=>put(host,'p',slots[row.slot]+'：'+row.error,'job-error'));
     }catch(error){if(ctx.alive()&&error.name!=='AbortError')put(host,'p','自动研究状态暂不可用：'+error.message,'muted');}
   }

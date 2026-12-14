@@ -42,6 +42,7 @@ class Bot(Contract):
     keyword:str=Field(default='美股研判',max_length=24)
     app:App|None=Field(default=None,exclude=True,repr=False)
     dave_enabled:bool=Field(default=False,strict=True)
+    dave_gpt:bool=Field(default=False,strict=True)
     news_review_push:bool=Field(default=False,strict=True)
 
     def ready(self):
@@ -102,15 +103,21 @@ def pct(x):
     return '缺数' if x is None else f'{x:+.2f}%'
 
 
-def card(report,revision,keyword='美股研判'):
+def card(report,revision,keyword='美股研判',*,makeup_for=None):
+    from .briefing_ratings import sections
     s=report.snapshot
     a=report.analysis
     local=report.created_at.astimezone(BJ)
     subject=text(keyword) or '美股研判'
     label=LABELS[s.period] if s.period!='alert' or a.urgent else '事件观察'
     if s.period=='manual':label='大盘与板块'
+    if makeup_for:label='盘中补报'
     title=f'{subject}｜{label}　{local:%m/%d %H:%M}'
-    elements=[]
+    elements=sections(s)
+    if makeup_for:
+        timing=(f'北京 {makeup_for.astimezone(BJ):%m/%d %H:%M} 场次补报 · '
+                f'本次使用 {s.cutoff.astimezone(BJ):%m/%d %H:%M:%S} 实际采集的资料。')
+        elements.insert(0,dict(tag='div',text=dict(tag='plain_text',content=timing)))
     def block(content):
         elements.append({'tag':'div','text':{'tag':'lark_md','content':content}})
     def rule():elements.append({'tag':'hr'})
@@ -187,8 +194,20 @@ def card(report,revision,keyword='美股研判'):
     if s.gaps:note('缺口　'+' · '.join(text(g) for g in s.gaps)[:150])
     note(f'资料截至 {s.cutoff.astimezone(BJ):%m/%d %H:%M} 北京 · 长桥行情与资讯 / 宏观存档 · {text(report.model)} · #{revision}')
     note('方向为模型判断，不代表收益保证。仅供研究。')
-    return dict(msg_type='interactive',card={'config':{'wide_screen_mode':True},
+    payload=dict(msg_type='interactive',card={'config':{'wide_screen_mode':True},
         'header':{'template':COLORS[s.period],'title':{'tag':'plain_text','content':title}},'elements':elements})
+    # Leave room for signing. Keep all counts and the highest-impact changes first.
+    tables=[item for item in elements if item['tag']=='table']
+    if tables:
+        removed=0
+        while len(json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode())>MAX_BYTES-240:
+            table=max(tables,key=lambda item:len(item['rows']))
+            if len(table['rows'])<=1:break
+            table['rows'].pop()
+            table['page_size']=min(table['page_size'],len(table['rows']))
+            removed+=1
+        if removed:note(f'受卡片大小限制，另有 {removed} 行未展开，完整评级见原简报快照。')
+    return payload
 
 
 def signed(payload,secret,now):
@@ -256,7 +275,13 @@ def push(revision=None,dry_run=False):
     from .sector_digest import read
     rid,report=read(revision)
     bot,configuration=local_bot()
-    payload=card(report,rid,bot.keyword)
+    makeup_for=None
+    if report.snapshot.period=='mid':
+        from .research_jobs import result_job, BriefTask
+        job=result_job(rid)
+        if job and isinstance(job.task,BriefTask):
+            makeup_for=job.task.makeup_for
+    payload=card(report,rid,bot.keyword,makeup_for=makeup_for)
     if dry_run:
         return dict(revision=rid,dry_run=True,configuration=configuration,payload=payload,
                     expired=stale(report,datetime.now(timezone.utc)),receipt=receipt(rid))

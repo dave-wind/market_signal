@@ -93,6 +93,12 @@ class BriefTask(Contract):
     config_digest:str
     engine:str
 
+    @property
+    def makeup_for(self):
+        if self.period == 'mid' and self.bucket.startswith('manual-makeup:'):
+            return schedule(self.day).get('mid')
+        return None
+
 
 def fingerprint(cfg):
     return sha256(cfg.model_dump_json(exclude_defaults=True).encode()).hexdigest()

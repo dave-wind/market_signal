@@ -187,7 +187,7 @@ def status():
     entries=[]
     for job in recent():
         rid=job.result_revision if job.status=='succeeded' else None
-        entries.append(dict(job_id=job.id,period=job.task.period,label=news.LABELS[job.task.period],
+        entries.append(dict(job_id=job.id,period=job.task.period,label='盘中补报' if job.task.makeup_for else news.LABELS[job.task.period],
                        status=job.status,created_at=job.created_at,revision=rid,error_code=job.error_code,
                        delivery=feishu.receipt(rid) if rid else None))
     return dict(version=news.VERSION,enabled=cfg.enabled,provider=cfg.provider,topics={t.id:t.name for t in cfg.topics},

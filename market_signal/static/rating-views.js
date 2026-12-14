@@ -227,6 +227,65 @@
     if(catalog.value)showFactorResearch(catalog.value,panel);
     PublicResearch.market(ctx,panel,catalog.value);
   }
+  function sessionBoard(ctx,parent){
+    const host=put(parent,'section',null,'panel session-board');
+    const stamp=v=>v?v.slice(5,16).replace('T',' '):'—';
+    const percent=n=>n==null?'—':(n>0?'+':'')+n.toFixed(2)+'%';
+    const state={pending:'未开始',active:'进行中',ended:'已结束'};
+    let timer;
+    async function refresh(){
+      if(!ctx.alive()||ctx.signal.aborted)return;
+      try{
+        if(document.hidden)return;
+        const data=await api('/v1/research/session-board',{signal:ctx.signal,force:true});
+        if(!ctx.alive()||!data?.slots)return;
+        const open=host.querySelector?.('details')?.open;
+        host.replaceChildren();
+        const head=put(host,'div',null,'section-head');
+        put(head,'h2','北京时间 · 美股四时段');
+        put(head,'span','美股交易日 '+data.trade_day+' · '+stamp(data.as_of)+' 北京','meta');
+        const grid=put(host,'div',null,'session-grid');
+        for(const s of data.slots){
+          const block=put(grid,'div',null,'session-slot');
+          block.dataset.state=s.state;
+          const caption=put(block,'div',null,'session-caption');
+          put(caption,'strong',s.label);
+          put(caption,'span',state[s.state]);
+          const same=s.start.slice(0,10)===s.end.slice(0,10);
+          put(block,'div',stamp(s.start)+' – '+(same?'':'次日 ')+s.end.slice(11,16),'session-range');
+          if(s.state==='pending')continue;
+          const spy=s.quotes['SPY.US'];
+          put(block,'strong',spy?.valid?'SPY '+percent(spy.pct):'SPY 暂缺','session-price');
+          const top=s.quotes[s.leaders[0]];
+          put(block,'div',top?top.name+' '+percent(top.pct)+' · 可比 '+s.covered+'/'+s.requested:'暂无可比行业','session-leader');
+          put(block,'small',spy?.valid?'成交 '+stamp(spy.at):'等待有效观测');
+        }
+        const updates=data.updates;
+        const active=data.slots.find(s=>s.state==='active');
+        const hint=active?'长桥行情每分钟检查':'当前休市或维护，显示上次有效观测';
+        put(host,'p',hint+' · 下个时段 '+data.next_phase.label+' '+stamp(data.next_phase.at)+' · 评级启动 '+stamp(updates.pre)+' / '+stamp(updates.close)+' 北京','hint');
+        if(data.latest_gap)put(host,'p','分时快照缺口 · '+stamp(data.latest_gap.start)+' 至 '+stamp(data.latest_gap.end)+' 北京，区间内没有连续观测。','hint');
+        const coverage=details(host,'比较四个时段的行业与关注股');
+        coverage.open=!!open;
+        const entries=Object.entries({...data.sectors,...data.stocks});
+        coverage.append(UI.table(['研究标的',...data.slots.map(s=>s.label)],entries.map(([sym,name])=>[
+          name+' · '+sym,...data.slots.map(s=>{
+            const p=s.quotes[sym];
+            return p?.valid?percent(p.pct)+' · '+p.at.slice(11,16):s.state==='pending'?'未开始':p?'较早行情':'—';
+          })
+        ])));
+        put(coverage,'p','涨跌相对于各时段来源给出的参考收盘价，不串联相加。已结束时段保留末次有效成交，缺失或过期不参与排名。','hint');
+      }catch(e){
+        if(ctx.alive()&&e.name!=='AbortError')host.replaceChildren(node('p','四时段行情暂不可用，稍后自动重试。','hint'));
+      }finally{
+        if(ctx.alive()&&!ctx.signal.aborted)timer=setTimeout(refresh,60000);
+      }
+    }
+    function visible(){if(!document.hidden){clearTimeout(timer);refresh();}}
+    document.addEventListener('visibilitychange',visible);
+    ctx.signal.addEventListener('abort',()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',visible);},{once:true});
+    refresh();
+  }
   async function market(ctx) {
     try {
       const fixed=ctx.route.query.has('revision');
@@ -243,7 +302,7 @@
         book?{label:'资料截止',value:day(book.source_session),note:'研判使用的日线收盘日',state:'ok'}
           :{label:'资料截止',value:'—',note:'等待首次研判',state:'idle'}
       ]);
-      if(!fixed)quotes.bind(times.cells[0],'SPY.US');
+      if(!fixed){quotes.bind(times.cells[0],'SPY.US');sessionBoard(ctx,ctx.root);}
       const panel=put(ctx.root,'section',null,'panel');
       const head=put(panel,'div',null,'section-head');put(head,'h2','综合研判');
       if(book)put(head,'span','SPY · '+book.horizon+' 个交易日'+(book.trend_comparison?' · '+book.trend_comparison.entry_date+' 至 '+book.trend_comparison.due_date:'')+' · '+book.model_version,'meta');

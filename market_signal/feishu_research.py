@@ -8,6 +8,7 @@ from . import feishu_push as push, ratings, sector_news
 from .resource_store import committed_resource, ResourceUnavailable
 
 HELP = [
+    '可以连续提问，例如“现在夜盘哪个行业最强？”再问“为什么？”。每次请实际提及 Dave。发“换个话题”开始新对话。',
     '直接在群里选择 @dave 提问，通常每 10 秒检查，连续提问时每 3 秒检查。只发 @dave 可以再看这个菜单。',
     '评级矩阵 · 近 10 天行业评级、最近 5 个交易日的个股评级、苹果和特斯拉近两周评级变化。表格可翻页，最近日期在前。需要大图时加“发图片”。',
     '涨跌曲线 · 苹果和特斯拉近 20 个交易日走势。按同一组已核验的收盘价比较。',
@@ -56,6 +57,21 @@ def rating_card(book, target, keyword='美股研判', *, review=False):
 
 def menu(hint=''):
     return card('Dave 能做什么', [hint, *HELP])
+
+
+def normalize_dates(query, now):
+    """A Chinese calendar date must not be parsed as a duration such as 12 months."""
+    def replace(match):
+        y,m,d=match.groups()
+        local=now.astimezone(push.BJ).date()
+        try:
+            day=date(int(y or local.year),int(m),int(d))
+            if not y and (day-local).days>180:day=day.replace(year=local.year-1)
+            if not y and (local-day).days>180:day=day.replace(year=local.year+1)
+            return day.isoformat()
+        except ValueError:
+            return match[0]
+    return re.sub(r'(?:(20\d\d)年)?(\d{1,2})月(\d{1,2})[号日]?',replace,query)
 
 
 def _bj(stamp):
@@ -560,6 +576,7 @@ def _one(query, *, app=None):
     ):
         return menu('仅提供只读市场研究，不能查询个人账户、发送交易指令或查看系统配置。')
     now = datetime.now(timezone.utc)
+    query=normalize_dates(query,now)
     if re.search('日历|经济数据|公布时间|几号公布|什么时候公布|几时公布|几点公布|下周有|日程', query):
         return _calendar(query, now)
     if re.search('推送时间|下次推送|几点|休市|开盘时间|收盘时间|交易时间|什么时候开盘', query):
@@ -584,6 +601,10 @@ def _one(query, *, app=None):
         response['card']['elements'] = price_elements(query, symbols, now, app)
         return response
     if not pin and requested(query):
+        if day and date(*map(int,day.groups()))>now.astimezone(ratings.NY).date():
+            from . import session_board, dave_dialog
+            state=session_board.clock(now,date(*map(int,day.groups())))
+            return card('Dave 评级进度',[f'纽约尚未进入该评级日期，最近整版为 {book.history_date} #{book.revision_id}。',dave_dialog.schedule_text(state)])
         response = card('Dave 每日评级矩阵', [])
         response['card']['elements'] = matrix_elements(query, symbols, now, app)
         return response

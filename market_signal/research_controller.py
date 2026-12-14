@@ -47,6 +47,15 @@ HistorySymbol = Annotated[str, BeforeValidator(rating_history.target)]
 PublicSubject = Annotated[str,BeforeValidator(filing_research.subject)]
 
 
+@router.get("/research/session-board")
+def research_session_board(day: date | None = None):
+    from . import session_board
+    try:
+        return session_board.board(day)
+    except (ValueError,OverflowError):
+        raise HTTPException(422, "交易日期超出支持范围") from None
+
+
 @router.get("/research/quotes")
 def latest_security_quotes(response: Response, symbols: Annotated[list[UsSymbol], Query(min_length=1,max_length=40)]) -> model.LatestQuotes:
     response.headers["Cache-Control"] = "no-store"

@@ -392,6 +392,24 @@ function harness(initial='/market',override){
   return {context,ids,calls,timers,click,document,view:()=>ids.view.textContent,controls:()=>descendants(ids.view)};
 }
 
+test('scheduled preview renders native rating tables and color labels without sending',async()=>{
+  const native={tag:'table',columns:[{name:'symbol',display_name:'研究标的'},{name:'grade',display_name:'前 → 现'},
+    {name:'move',display_name:'变化'}],rows:[
+      {symbol:'XLE · 能源',grade:'4 → 2',move:[{text:'↓ 降2档',color:'red'}]},
+      {symbol:'AAPL · 苹果',grade:'3 → 3',move:'沿用'}]};
+  const app=harness('/history?mode=briefings',url=>{
+    if(url==='/v1/research/briefings')return {enabled:true,webhook:'ready',topics:{},upcoming:[],
+      jobs:[{revision:22,label:'盘中追踪',created_at:'2026-12-11T16:30:00Z'}]};
+    if(url==='/v1/research/briefings/22')return {revision:22,report:{snapshot:{reports:[]},analysis:{views:[]}},
+      preview:{expired:true,payload:{card:{header:{title:{content:'盘中追踪'}},elements:[native]}}}};
+    if(url==='/v1/research/sector-news')return {headlines:{},history:Object.fromEntries([1,7,30].map(k=>[k,{topics:{},editions:0}]))};
+  });
+  await settle();
+  for(const x of [/XLE · 能源/,/4 → 2/,/↓ 降2档/,/AAPL · 苹果/,/沿用/])assert.match(app.view(),x);
+  assert.ok(app.controls().some(e=>e.className==='brief-grade'&&e.dataset.color==='red'));
+  assert.ok(app.calls.every(x=>x.method==='GET'));
+});
+
 test('briefings show the group poll and fallback without a send action',async()=>{
   const app=harness('/history?mode=briefings',url=>{
     if(url==='/v1/research/briefings')return {enabled:true,webhook:'ready',app_fallback:true,topics:{},upcoming:[],jobs:[],
@@ -695,7 +713,7 @@ test('paired cohort shows original admission window, valid dates and why targets
 test('navigation and symbol search read saved ratings without generating AI requests',async()=>{
   const app=harness();await settle();
   assert.match(app.view(),/综合研判/);
-  assert.deepEqual(app.calls.filter(call=>!call.url.startsWith('/v1/research/quotes?')).map(call=>call.url),['/v1/analysis-jobs?limit=50','/v1/ratings','/v1/research/macro-factors','/v1/research/release-linkage','/v1/research/turning-points']);
+  assert.deepEqual(app.calls.filter(call=>!call.url.startsWith('/v1/research/quotes?')).map(call=>call.url),['/v1/analysis-jobs?limit=50','/v1/ratings','/v1/research/macro-factors','/v1/research/release-linkage','/v1/research/session-board','/v1/research/turning-points']);
   const quoteUrl=app.calls.find(call=>call.url.startsWith('/v1/research/quotes?')).url;
   assert.deepEqual(new Set(new URL(quoteUrl,'http://localhost').searchParams.getAll('symbols')),new Set(['SPY.US','XLK.US','NVDA.US','WMT.US','KO.US']));
   app.click('/stocks/NVDA.US');await settle();
@@ -1370,4 +1388,20 @@ test('restored coverage jobs retain their task name and open the event history',
   assert.match(app.ids['job-list'].textContent,/分钟覆盖核验 · 执行中/);
   const links=descendants(app.ids['job-list']).filter(c=>c.tagName==='A');assert.ok(links.some(c=>c.href.endsWith('/history?mode=events')));
   assert.equal(app.calls.some(c=>c.method!=='GET'),false);
+});
+
+test('market shows Beijing session date rollover and same-session leaders, never on pinned reports',async()=>{
+  const board={trade_day:'2026-12-14',as_of:'2026-12-15T00:30:00+08:00',interval_seconds:60,
+    updates:{pre:'2026-12-14T21:30:00+08:00',close:'2026-12-15T05:15:00+08:00'},next_phase:{label:'盘后',at:'2026-12-15T05:00:00+08:00'},
+    sectors:{'XLK.US':'信息技术'},stocks:{},slots:[
+      {label:'夜盘',state:'ended',start:'2026-12-14T09:00:00+08:00',end:'2026-12-14T17:00:00+08:00',quotes:{},leaders:[]},
+      {label:'盘中',state:'active',start:'2026-12-14T22:30:00+08:00',end:'2026-12-15T05:00:00+08:00',
+       quotes:{'SPY.US':{pct:.5,at:'2026-12-15T00:29:00+08:00',valid:true},'XLK.US':{name:'信息技术',pct:1.23,at:'2026-12-15T00:29:00+08:00',valid:true}},
+       leaders:['XLK.US'],requested:11,covered:1}]};
+  const app=harness('/market',url=>url==='/v1/research/session-board'?board:undefined);
+  await settle();
+  for(const x of ['北京时间 · 美股四时段','美股交易日 2026-12-14','次日 05:00','信息技术 +1.23%','可比 1/11','12-15 05:15'])assert.ok(app.view().includes(x),x);
+  const pinned=harness('/market?revision=42');await settle();
+  assert.equal(pinned.calls.some(c=>c.url.includes('session-board')),false);
+  assert.doesNotMatch(pinned.view(),/北京时间 · 美股四时段/);
 });
