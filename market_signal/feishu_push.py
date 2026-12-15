@@ -197,6 +197,9 @@ def card(report,revision,keyword='美股研判',*,makeup_for=None):
     payload=dict(msg_type='interactive',card={'config':{'wide_screen_mode':True},
         'header':{'template':COLORS[s.period],'title':{'tag':'plain_text','content':title}},'elements':elements})
     # Leave room for signing. Keep all counts and the highest-impact changes first.
+    charts=[item for item in elements if item['tag']=='chart']
+    while charts and len(json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode())>MAX_BYTES-240:
+        elements.remove(charts.pop())
     tables=[item for item in elements if item['tag']=='table']
     if tables:
         removed=0

@@ -41,3 +41,5 @@
 .brief-body .brief-grade[data-color=green]{background:var(--up-soft);color:var(--up)}
 .brief-body .brief-grade[data-color=red]{background:var(--down-soft);color:var(--down)}
 @media(max-width:860px){.brief-grid{grid-template-columns:minmax(0,1fr);gap:14px}.brief-card header,.brief-body{padding:13px 15px}.brief-card header{font-size:16px}.brief-body p{font-size:14px}}
+
+.brief-body .research-chart{height:182px;min-height:0;width:100%;margin:6px 0 12px}

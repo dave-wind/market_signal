@@ -50,8 +50,12 @@ def run():
                 preview=client.post('/v1/research/feishu/push',json={'dry_run':True,'revision':pin})
                 assert preview.status_code==200 and sink.call_count==0
                 payload=preview.json()['payload']
-                tables=[e for e in payload['card']['elements'] if e['tag']=='table']
-                assert len(tables)==len({r.group for r in panel.rows})
+                elements=payload['card']['elements']
+                charts=[e for e in elements if e['tag']=='chart']
+                assert panel.trend is not None and len(charts)<=2
+                assert not any(e['tag'] in ('table','img') for e in elements)
+                assert '行业板块' in str(elements) and '关注股' in str(elements)
+                assert len(json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode())<feishu.MAX_BYTES
                 assert 'rating_changes' not in json.loads(api.call_args.args[2])
                 current=datetime.now(timezone.utc)
                 clock.reconcile(cfg,current)
@@ -65,7 +69,7 @@ def run():
                 assert feishu.receipt(pin).attempt==1
                 print(json.dumps({'status':'passed','reference':rid,'admissions':6,'model_calls':api.call_count,
                     'automatic_passes':2,'duplicate_pushes':len(packets),'sink_deliveries':sink.call_count,
-                    'rating_tables':len(tables),'external_requests':0,'original_db_untouched':True}))
+                    'rating_charts':len(charts),'external_requests':0,'original_db_untouched':True}))
         finally:
             os.environ['MARKET_SIGNAL_DB_NAME']=previous
             assert temporary!=previous and temporary.startswith('quant_sector_verify_')

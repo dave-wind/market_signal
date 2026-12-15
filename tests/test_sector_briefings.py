@@ -114,7 +114,7 @@ class SectorTests(TestCase):
 
     def test_same_slot_never_bills_again_and_survives_restart(self):
         cfg=news.settings()
-        with patch.object(schedule,'deepseek_agent',return_value=Obj(model='demo')),patch.object(schedule,'enqueue',side_effect=lambda x:x):
+        with patch.object(schedule.briefing_ratings,'edition_ready',return_value=True),patch.object(schedule,'deepseek_agent',return_value=Obj(model='demo')),patch.object(schedule,'enqueue',side_effect=lambda x:x):
             a=schedule.admit_time(cfg,NOW.replace(hour=13,minute=30))
             b=schedule.admit_time(cfg,NOW.replace(hour=13,minute=50))
             self.assertEqual(digest.identity(a),digest.identity(b))

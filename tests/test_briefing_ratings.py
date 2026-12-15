@@ -1,18 +1,18 @@
-from datetime import datetime, timedelta, timezone
 import json
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as NS
 from unittest import TestCase
 from unittest.mock import patch
-from market_signal import (
-    briefing_ratings as br,
-    sector_digest as digest,
-    feishu_push as push,
-    sector_schedule as schedule,
-)
-from market_signal.resource_store import ResourceUnavailable
+
 from test_sector_briefings import fixture
 
-NOW = datetime(2026, 12, 14, 18, tzinfo=timezone.utc)
+from market_signal import briefing_ratings as br
+from market_signal import feishu_push as push
+from market_signal import sector_digest as digest
+from market_signal import sector_schedule as schedule
+from market_signal.resource_store import ResourceUnavailable
+
+NOW = datetime(2026, 12, 14, 18, tzinfo=UTC)
 
 
 def mark(rev, grade):
@@ -88,6 +88,7 @@ class ScheduledRatingsTests(TestCase):
             patch.object(
                 br.watchlist, 'list_followed', return_value=[NS(symbol='NVDA.US', name='英伟达')]
             ),
+            patch.object(br, 'history', return_value=[]),
             patch.object(
                 br, '_marks', side_effect=[{'NVDA.US': mark(5, 4)}, {'NVDA.US': mark(2, 2)}]
             ) as load,
@@ -144,3 +145,96 @@ class ScheduledRatingsTests(TestCase):
             len(json.dumps(card, ensure_ascii=False, separators=(',', ':')).encode()), push.MAX_BYTES
         )
         self.assertIn('未展开', str(card))
+
+    def test_trends_for_all_four_periods_are_frozen_and_bounded(self):
+        for period in br.PERIODS:
+            report = sample(period)
+            p = report.snapshot.rating_changes
+            p.rows[1].current = mark(3, 2)
+            p.trend = [
+                br.Edition(
+                    revision=i,
+                    available_at=NOW - timedelta(minutes=4 - i),
+                    slot=period,
+                    grades={
+                        'XLE.US': 4 if i == 1 else 2,
+                        'AAPL.US': 3 if i == 3 else 2,
+                        'NVDA.US': 4 if i == 1 else None if i == 2 else 5,
+                        'TSLA.US': 3,
+                        'XLV.US': 3,
+                    },
+                )
+                for i in [1, 2, 3]
+            ]
+            frozen = report.model_dump_json()
+            payload = push.card(report, 99)
+            self.assertEqual(frozen, report.model_dump_json())
+            self.assertEqual(payload, push.card(digest.Report.model_validate_json(frozen), 99))
+            elements = payload['card']['elements']
+            charts = [e['chart_spec'] for e in elements if e['tag'] == 'chart']
+            self.assertFalse(any(e['tag'] in ('img', 'table') for e in elements))
+            self.assertEqual(len(charts), 2)
+            self.assertIn('↑ 1 项上调', str(elements))
+            self.assertIn('↓ 1 项下调', str(elements))
+            self.assertNotIn('暂未入库', str(elements))
+            for spec, expected in zip(charts, [[4, 2, 2], [2, 2, 3]]):
+                self.assertEqual(spec['line']['style']['curveType'], 'stepAfter')
+                self.assertEqual([x['档位'] for x in spec['data']['values']], expected)
+                self.assertEqual(spec['data']['values'][-1]['发布'], '12/15\n01:59')
+            with patch.object(
+                push,
+                'MAX_BYTES',
+                len(json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode()) - 50,
+            ):
+                small = push.card(report, 99)
+                self.assertLess(
+                    len(json.dumps(small, ensure_ascii=False, separators=(',', ':')).encode()),
+                    push.MAX_BYTES,
+                )
+                self.assertIn('↑ 1 项上调', str(small))
+            p.trend = []
+            plain = br.sections(report.snapshot)
+            self.assertEqual('暂未入库' in str(plain), period in ('pre', 'close'))
+            self.assertNotIn('chart', [e['tag'] for e in plain])
+            self.assertIn('资料不足', str(plain))
+
+    def test_trend_ignores_future_and_stale_publications(self):
+        report = sample('close')
+        p = report.snapshot.rating_changes
+        p.trend = [
+            br.Edition(
+                revision=i,
+                available_at=NOW + timedelta(minutes=i - 2),
+                slot='close' if i == 3 else 'pre',
+                grades={'XLE.US': 4 if i == 1 else 2, 'AAPL.US': i},
+            )
+            for i in [1, 2, 3]
+        ]
+        sections = br.sections(report.snapshot)
+        self.assertIn('收盘评级暂未入库', str(sections))
+        (graph,) = [e for e in sections if e['tag'] == 'chart']
+        self.assertEqual([x['档位'] for x in graph['chart_spec']['data']['values']], [4, 2])
+        self.assertNotIn('AAPL', str(graph))
+
+    def test_scheduled_wait_is_nonblocking_and_expires_without_moving_deadline(self):
+        end = NOW + timedelta(minutes=50)
+        for period in br.PERIODS:
+            with (
+                patch.object(schedule.news, 'due', return_value=(period, NOW, end)),
+                patch.object(br, 'edition_ready', return_value=False) as ready,
+                patch.object(schedule, 'make', return_value='task') as make,
+                patch.object(schedule, 'enqueue', return_value='queued') as enqueue,
+            ):
+                cfg = NS(auto_push=True)
+                if period in ('pre', 'close'):
+                    self.assertIsNone(schedule.admit_time(cfg, NOW))
+                    enqueue.assert_not_called()
+                    ready.return_value = True
+                    self.assertEqual(schedule.admit_time(cfg, NOW + timedelta(seconds=91)), 'queued')
+                    ready.side_effect = ResourceUnavailable()
+                    self.assertIsNone(schedule.admit_time(cfg, NOW + timedelta(minutes=5)))
+                else:
+                    self.assertEqual(schedule.admit_time(cfg, NOW), 'queued')
+                    ready.assert_not_called()
+                self.assertEqual(schedule.admit_time(cfg, NOW + timedelta(minutes=6)), 'queued')
+                self.assertEqual(make.call_args.args[2:4], (NOW.isoformat(), end))

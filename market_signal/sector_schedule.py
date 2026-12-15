@@ -6,7 +6,7 @@ from pydantic import AwareDatetime,Field
 from pymysql.cursors import DictCursor
 
 from . import sector_news as news,sector_digest as digest,feishu_push as feishu
-from . import research_jobs as jobs,ratings
+from . import research_jobs as jobs,ratings,briefing_ratings
 from .evidence_contract import Contract
 from .market_context import NY
 from .macro_commentary import deepseek_agent
@@ -58,6 +58,12 @@ def admit_time(cfg,now):
     slot=news.due(now)
     if slot is None:return
     kind,at,end=slot
+    # Leave the worker free for the rating job. Retry on the next scheduler tick.
+    if kind in ('pre','close') and now<min(end,at+timedelta(minutes=6)):
+        try:
+            if not briefing_ratings.edition_ready(kind,now):return
+        except briefing_ratings.ResourceUnavailable:
+            return
     return enqueue(make(cfg,kind,at.isoformat(),end,now,push=cfg.auto_push))
 
 

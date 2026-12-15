@@ -410,6 +410,27 @@ test('scheduled preview renders native rating tables and color labels without se
   assert.ok(app.calls.every(x=>x.method==='GET'));
 });
 
+test('scheduled preview plots the frozen step series with no additional request',async()=>{
+  const native={tag:'chart',chart_spec:{xField:'发布',yField:'档位',seriesField:'标的',data:{values:[
+    {'发布':'昨天','档位':3,'标的':'房地产'},{'发布':'今天','档位':4,'标的':'房地产'},
+    {'发布':'昨天','档位':4,'标的':'苹果'},{'发布':'今天','档位':3,'标的':'苹果'}]}}};
+  const app=harness('/history?mode=briefings',url=>{
+    if(url==='/v1/research/briefings')return {enabled:true,webhook:'ready',topics:{},upcoming:[],
+      jobs:[{revision:22,label:'盘中追踪',created_at:'2026-12-11T16:30:00Z'}]};
+    if(url==='/v1/research/briefings/22')return {revision:22,report:{snapshot:{reports:[]},analysis:{views:[]}},
+      preview:{expired:true,payload:{card:{header:{title:{content:'盘中追踪'}},elements:[native]}}}};
+    if(url==='/v1/research/sector-news')return {headlines:{},history:Object.fromEntries([1,7,30].map(k=>[k,{topics:{},editions:0}]))};
+  });
+  let option;
+  app.context.echarts={init:()=>({setOption(x){option=x;},resize(){},dispose(){}})};
+  await settle();
+  assert.equal(option.series.length,2);
+  assert.equal(option.series[0].step,'end');
+  assert.equal(option.series[0].data.join(','),'3,4');
+  assert.equal(option.series[1].data.join(','),'4,3');
+  assert.ok(app.calls.every(x=>x.method==='GET'));
+});
+
 test('briefings show the group poll and fallback without a send action',async()=>{
   const app=harness('/history?mode=briefings',url=>{
     if(url==='/v1/research/briefings')return {enabled:true,webhook:'ready',app_fallback:true,topics:{},upcoming:[],jobs:[],

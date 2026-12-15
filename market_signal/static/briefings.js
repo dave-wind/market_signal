@@ -21,7 +21,23 @@
     }
     host.append(document.createTextNode(content.slice(prev)));
   }
-  function draw(host,payload){
+  function ratingChart(ctx,body,spec){
+    const {values}=spec.data;
+    const dates=[...new Set(values.map(v=>v[spec.xField]))];
+    const names=[...new Set(values.map(v=>v[spec.seriesField]))];
+    const series=names.map(name=>{
+      const points=new Map(values.filter(v=>v[spec.seriesField]===name).map(v=>[v[spec.xField],v[spec.yField]]));
+      return {name,type:'line',step:'end',symbol:'circle',symbolSize:6,lineStyle:{width:2.5},data:dates.map(t=>points.get(t)??null)};
+    });
+    ResearchEvidenceViews.chart(ctx,body,{
+      animation:false,color:spec.color,grid:{top:12,bottom:60,left:24,right:22},
+      tooltip:{trigger:'axis',renderMode:'richText'},
+      legend:{bottom:0,icon:'roundRect',itemHeight:7,itemWidth:13,textStyle:{fontSize:11}},
+      xAxis:{type:'category',boundaryGap:false,data:dates,axisLabel:{hideOverlap:true,fontSize:10}},
+      yAxis:{type:'value',min:1,max:5,interval:1,splitLine:{lineStyle:{color:'#e6ecef'}}},series
+    },names.join('、')+'评级变化，按北京时间发布顺序');
+  }
+  function draw(host,payload,ctx){
     const card=payload.card,box=put(host,'article',null,'brief-card');
     box.setAttribute('aria-label','飞书消息预览');
     const header=put(box,'header',card.header.title.content);
@@ -29,6 +45,7 @@
     const body=put(box,'div',null,'brief-body');
     for(const x of card.elements){
       if(x.tag==='hr')put(body,'hr');
+      else if(x.tag==='chart')ratingChart(ctx,body,x.chart_spec);
       else if(x.tag==='table'){
         const rows=x.rows.map(row=>x.columns.map(col=>{
           const value=row[col.name];
@@ -107,7 +124,7 @@
         send.disabled=p.expired||p.configuration!=='ready'||['sent','sending','uncertain'].includes(p.receipt?.status);
         if(p.receipt?.status==='sent')send.textContent='已推送';
         else if(p.expired)send.textContent='已过推送窗口';
-        bar.append(send);draw(main,p.payload);
+        bar.append(send);draw(main,p.payload,ctx);
         const note=put(main,'p',delivery(p.receipt)+'　·　时间为北京时区','hint');
         note.setAttribute('role','status');
         const ref=details(main,'消息来源和冻结版本 · #'+saved.revision);

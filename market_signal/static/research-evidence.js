@@ -286,5 +286,5 @@
     try{await ({events,probabilities,experiments}[mode])(ctx,panel);}
     catch(error){if(ctx.alive()&&error.name!=='AbortError')put(panel,'p','尚无可用研究结果：'+error.message+'。已排队任务完成后可刷新查看。','muted');}
   }
-  window.ResearchEvidenceViews={view,timeline};
+  window.ResearchEvidenceViews={view,timeline,chart};
 })();
