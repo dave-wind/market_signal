@@ -40,6 +40,10 @@ def execute(claimed):
     """Only this child process performs data fetching and paid AI calls."""
     try:
         now=datetime.now(timezone.utc)
+        if isinstance(claimed.job.task,jobs.BackfillTask):
+            from . import rating_backfill
+            rating_backfill.execute(claimed)
+            return
         if isinstance(claimed.job.task,jobs.BriefTask):
             from . import sector_digest
             key,revision=sector_digest.publish(claimed.job.task,lambda *args:jobs.progress(claimed,*args))
@@ -163,10 +167,11 @@ def terminate(process):
 
 
 def reap(process,claimed,started,now,config):
-    timeout=config.replay_timeout_seconds if claimed.job.task and claimed.job.task.kind=='history_replay' else config.timeout_seconds
+    timeout=config.replay_timeout_seconds if claimed.job.task and claimed.job.task.kind in ('history_replay','rating-backfill') else config.timeout_seconds
     if now-started>timeout:
         terminate(process)
-        jobs.fail(claimed,'deadline_exceeded',f'本次研判超过 {timeout} 秒上限，已停止执行，可重试。')
+        jobs.fail(claimed,'deadline_exceeded',f'本次研判超过 {timeout} 秒上限，已停止执行，可重试。',
+                  retryable=isinstance(claimed.job.task,jobs.BackfillTask))
         return True
     if not process.is_alive():
         process.join()
@@ -286,9 +291,13 @@ def run(worker_id=None):
                 for key,(process,claimed,started) in list(active.items()):
                     if reap(process,claimed,started,monotonic(),config):
                         del active[key]
-                while len(active)<config.max_workers:
-                    claimed=jobs.claim(config)
-                    if not claimed:break
+                # One independent backfill slot. A slow replay must never consume the live quota.
+                running_backfill=any(isinstance(c.job.task,jobs.BackfillTask) for _,c,_ in active.values())
+                lanes=[False]*(config.max_workers-len(active)+int(running_backfill))
+                if not running_backfill:lanes.append(True)
+                for historical in lanes:
+                    claimed=jobs.claim(config,backfill=historical)
+                    if not claimed:continue
                     process=context.Process(target=execute,args=(claimed,),name='research-'+claimed.job.id[:8])
                     try:process.start()
                     except Exception:

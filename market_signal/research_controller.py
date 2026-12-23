@@ -15,7 +15,7 @@ from .decision_input import DecisionInput, security_input
 from .watchlist import Followed, follow, list_followed
 from .resource_store import latest_resource, read_resource
 from . import ratings, research_jobs as jobs, rating_history
-from . import rating_schedule, rating_replay, research_stability
+from . import rating_schedule, rating_replay, research_stability, rating_backfill
 from . import research_validation as validation
 from . import price_quality
 from . import event_research, event_store, probability_research, model_experiments
@@ -325,6 +325,18 @@ def run_experiment(identity: Annotated[str,Path(pattern='^[a-z0-9][a-z0-9_-]{2,6
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 
+@router.get('/research/rating-backfills')
+def rating_backfills(day: date | None = None):
+    try:return rating_backfill.board(day)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.post('/research/rating-backfills',status_code=202)
+def start_rating_backfill(day: date,period: ratings.Slot) -> jobs.Job:
+    try:return rating_backfill.enqueue(day,period,retry=True)
+    except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+
+
 def _replay_request(symbol,days,end):
     if days not in (7,20):raise HTTPException(422,'历史重算仅支持 7 或 20 个交易日')
     try:return rating_replay.request(symbol,days,end)
@@ -409,7 +421,7 @@ def analysis_job(job_id: JobId) -> jobs.Job:
 
 
 @router.get("/analysis-jobs/{job_id}/result")
-def analysis_result(job_id: JobId) -> sector_digest.Report | research_v4.Result | ratings.PublishedEdition | rating_replay.ReplayRun | validation.ValidationBoard | EventBoard | minute_coverage.CoverageBoard | turning_monitor.Window | model_experiments.ExperimentRun | annual_review.AnnualBoard | storage_archive.ArchiveReport:
+def analysis_result(job_id: JobId) -> rating_backfill.Report | sector_digest.Report | research_v4.Result | ratings.PublishedEdition | rating_replay.ReplayRun | validation.ValidationBoard | EventBoard | minute_coverage.CoverageBoard | turning_monitor.Window | model_experiments.ExperimentRun | annual_review.AnnualBoard | storage_archive.ArchiveReport:
     return _job_read(jobs.result,job_id)
 
 

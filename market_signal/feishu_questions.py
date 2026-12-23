@@ -9,7 +9,7 @@ from time import monotonic
 import httpx
 
 from . import feishu_push as push
-from . import dave_dialog
+from . import dave_dialog, feishu_backfill
 from .feishu_research import answer, card
 from .feishu_app import AppError, MESSAGE_ID
 from .market_context import ROOT
@@ -156,7 +156,10 @@ def poll(bot, stop):
                     continue
                 memory = {}
                 try:
-                    if bot.dave_gpt:
+                    replay = feishu_backfill.handle(query, bot, datetime.fromtimestamp(created, timezone.utc))
+                    if replay is not None:
+                        payload = replay
+                    elif bot.dave_gpt:
                         thread = dave_dialog.conversation(app, item['sender'].get('id'), query)
                         payload, memory = dave_dialog.respond(query, app, thread)
                     else:
@@ -209,6 +212,8 @@ def collect_loop(stop):
             bot, _ = push.local_bot()
             if bot.dave_enabled and bot.app:
                 delay = poll(bot, stop) or POLL_SECONDS
+                if not stop.is_set():
+                    feishu_backfill.flush(bot)
         except Exception as exc:
             log.warning('Feishu question service unavailable (%s)', type(exc).__name__)
         stop.wait(max(1.0, delay - (monotonic() - started)))

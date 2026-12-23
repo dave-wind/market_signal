@@ -46,7 +46,7 @@
       for(const key of ['symbol','date','revision','days','end','model','scope','mode','replay_days','event','year'])if(url.searchParams.has(key))query.set(key,url.searchParams.get(key));
       if(query.has('symbol'))query.set('symbol',query.get('symbol').toUpperCase()==='US_MARKET'?'US_MARKET':symbol(query.get('symbol')));
       if(query.has('days')&&!['7','30','90','180'].includes(query.get('days')))query.delete('days');
-      if(query.has('mode')&&!['replay','validation','events','probabilities','experiments','annual','storage','research','briefings'].includes(query.get('mode')))query.delete('mode');
+      if(query.has('mode')&&!['backfill','replay','validation','events','probabilities','experiments','annual','storage','research','briefings'].includes(query.get('mode')))query.delete('mode');
       if(query.has('year')&&!/^20\d{2}$/.test(query.get('year')))query.delete('year');
       if(['research','briefings'].includes(query.get('mode'))&&/^[a-f0-9]{32}$/.test(url.searchParams.get('job')))query.set('job',url.searchParams.get('job'));
       if(query.has('replay_days')&&!['7','20'].includes(query.get('replay_days')))query.delete('replay_days');
@@ -73,9 +73,9 @@
   function navigation(route){
     const mode=route.query.get('mode');
     if(mode==='storage')return {workspace:null,items:[],active:null};
-    const workspace=['research','briefings'].includes(mode)?'market':route.section==='calendar'||mode==='events'?'evidence':
+    const workspace=['backfill','research','briefings'].includes(mode)?'market':route.section==='calendar'||mode==='events'?'evidence':
       route.section==='review'||(route.section==='history'&&mode)?'validation':'market';
-    const active=['probabilities','replay'].includes(mode)?'/history?mode=experiments':
+    const active=mode==='backfill'?'/history':['probabilities','replay'].includes(mode)?'/history?mode=experiments':
       route.section==='crypto'?'/market':route.section==='calendar'&&route.query.has('view')?'/calendar?view=sources':'/'+route.section+(mode?'?mode='+mode:'');
     return {workspace,items:workspaces[workspace],active};
   }

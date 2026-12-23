@@ -442,3 +442,31 @@ select{max-width:100%;padding:7px 12px;border:1px solid #ddd;border-radius:999px
 .session-slot[data-state=pending]{background:var(--paper);color:var(--muted)}
 @media(max-width:960px){.session-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:540px){.session-grid{gap:6px}.session-slot{padding:10px}.session-range,.session-leader{font-size:11px}}
+
+/* Retrospective runs stay separate from the live rating matrix. */
+.backfill-strip,.backfill-grid{display:grid;gap:16px;margin-top:18px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.backfill-slot,.backfill-detail{border-radius:12px;background:var(--wash);border:1px solid var(--line);padding:16px}
+.backfill-slot small{display:block;margin:10px 0}
+.backfill-slot .button{margin-top:8px}
+.backfill-clock{font-size:13px;white-space:pre-line;line-height:1.7;font-variant-numeric:tabular-nums}
+.backfill-grid{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}
+.backfill-detail{position:sticky;top:140px;overflow-wrap:anywhere;scroll-margin-top:145px}
+.backfill-reason{line-height:1.75;margin:12px 0;font-size:14px}
+.backfill-list :is(th,td){padding:6px;text-align:center}
+.backfill-list :is(th,td):first-child{text-align:left}
+.backfill-list strong{display:block;font-size:13px}
+.backfill-list .history-cell[aria-pressed=true]{outline:2px solid var(--brand);outline-offset:1px}
+@media(max-width:800px){
+  .backfill-grid,.backfill-strip{grid-template-columns:minmax(0,1fr);gap:10px}
+  .backfill-slot{padding:12px}
+  .backfill-detail{position:static}
+  .backfill-list .tablewrap{max-height:45vh;overflow:auto}
+}
+
+.backfill-good{color:var(--brand);font-size:13px;line-height:1.5;margin:6px 0}
+.backfill-detail .tablewrap{margin:8px 0}
+.backfill-detail :is(td,th){font-size:12px;padding:7px;white-space:normal}
+.backfill-detail .meta,.backfill-slot .meta{font-size:12px;line-height:1.65}
+.backfill-slot .job-warning{font-size:12px;line-height:1.6}
+.backfill-detail{top:120px;max-height:calc(100vh - 140px);overflow:auto}
+@media(max-width:800px){.backfill-detail{max-height:none;overflow:visible}}

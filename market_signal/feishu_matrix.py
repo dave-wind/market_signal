@@ -285,12 +285,16 @@ def wants_image(query):
 def _cell(point, colored):
     if point.status == 'missing':
         return '—'
-    if point.status == 'unrated' or point.grade is None:
+    return grade_cell(None if point.status == 'unrated' else point.grade, colored)
+
+
+def grade_cell(grade, colored=True):
+    if grade is None:
         return '?'
-    value = str(point.grade)
-    if not colored or point.grade == 3:
+    value = str(grade)
+    if not colored or grade == 3:
         return value
-    color = {1: 'red', 2: 'orange', 4: 'turquoise', 5: 'green'}[point.grade]
+    color = {1: 'red', 2: 'orange', 4: 'turquoise', 5: 'green'}[grade]
     return [{'text': value, 'color': color}]
 
 

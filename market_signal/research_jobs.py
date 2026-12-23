@@ -15,6 +15,7 @@ from .research_db import connect_from_env
 from .resource_store import ResourceUnavailable, committed_resource
 from .sentiment import normalize_us_symbol
 from .rating_replay import ReplayRequest
+from .rating_backfill import Task as BackfillTask, VERSION as BACKFILL_VERSION
 from .validation_models import ValidationRequest, ValidationBoard
 from .event_models import ResearchTask, EventBoard, NewsReview
 from .annual_review import AnnualRequest, AnnualBoard
@@ -23,7 +24,7 @@ from .macro_factors import ReviewRequest
 from .research_v4 import Task as RunTask
 from .sector_news import BriefTask
 
-Task = Annotated[ReplayRequest | ValidationRequest | ResearchTask | AnnualRequest | ArchiveRequest | ReviewRequest | NewsReview | RunTask | BriefTask, Field(discriminator='kind')]
+Task = Annotated[BackfillTask | ReplayRequest | ValidationRequest | ResearchTask | AnnualRequest | ArchiveRequest | ReviewRequest | NewsReview | RunTask | BriefTask, Field(discriminator='kind')]
 
 ACTIVE = ('queued', 'running', 'retry_wait', 'waiting_manual')
 TERMINAL = ('succeeded', 'failed')
@@ -337,20 +338,21 @@ def board(limit=20,symbol=None):
     return JobBoard(worker=pulse,worker_online=online,jobs=jobs,analysis=analysis_status())
 
 
-def claim(config=None):
+def claim(config=None,*,backfill=None):
     config=config or settings()
     with database() as conn,conn.cursor(DictCursor) as cur:
         cur.execute("UPDATE msr_v1_analysis_job SET status='failed',stage='failed',active_key=NULL,owner_token=NULL,"
                     "finished_at=UTC_TIMESTAMP(6),update_time=UTC_TIMESTAMP(6),error_code='worker_lost',"
                     "error_message='执行器中断且已达到自动尝试上限，可手动重试',message='执行中断，等待人工重试' "
                     "WHERE status='running' AND lease_until<UTC_TIMESTAMP(6) AND attempt>=max_attempts")
-        cur.execute("SELECT * FROM msr_v1_analysis_job WHERE attempt<max_attempts AND "
+        lane = "" if backfill is None else ("model_version=%s AND " if backfill else "model_version<>%s AND ")
+        cur.execute("SELECT * FROM msr_v1_analysis_job WHERE "+lane+"attempt<max_attempts AND "
                     "((status IN ('queued','retry_wait') AND next_attempt_at<=UTC_TIMESTAMP(6)) OR "
                     "(status='running' AND lease_until<UTC_TIMESTAMP(6))) "
                     "ORDER BY CASE WHEN slot='close' THEN 0 WHEN slot='pre' THEN 1 "
                     "WHEN JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.kind'))='sector-brief' "
                     "AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.period'))='alert' THEN 2 ELSE 3 END,"
-                    "create_time LIMIT 1 FOR UPDATE SKIP LOCKED")
+                    "create_time LIMIT 1 FOR UPDATE SKIP LOCKED", (BACKFILL_VERSION,) if lane else ())
         row=cur.fetchone()
         if not row:conn.commit();return None
         token=uuid4().hex
@@ -417,6 +419,7 @@ def fail(claimed,code,message,*,retryable=False,config=None):
     retry=retryable and claimed.job.attempt<claimed.job.max_attempts
     status='retry_wait' if retry else 'failed'
     delay=config.retry_delay_seconds*max(1,claimed.job.attempt)
+    if isinstance(claimed.job.task, BackfillTask):delay=60*max(1,claimed.job.attempt)
     with database() as conn,conn.cursor() as cur:
         cur.execute("UPDATE msr_v1_analysis_job SET status=%s,stage=%s,message=%s,error_code=%s,error_message=%s,owner_token=NULL,"
                     "active_key=CASE WHEN %s THEN active_key ELSE NULL END,lease_until=NULL,"
@@ -443,6 +446,9 @@ def request_stop(worker_id):
 def retry(job_id):
     old=get_job(job_id)
     if old.status not in TERMINAL:return old
+    if isinstance(old.task,BackfillTask):
+        from .rating_backfill import enqueue as enqueue_backfill
+        return old if old.status=='succeeded' else enqueue_backfill(old.task.day,old.task.period,retry=True)
     if isinstance(old.task,BriefTask):
         from .sector_schedule import enqueue as enqueue_brief
         return old if old.status=='succeeded' else enqueue_brief(old.task,retry_of=old.id)
@@ -466,6 +472,9 @@ def retry(job_id):
 def result(job_id):
     job=get_job(job_id)
     if job.status!='succeeded':raise JobNotReady('研判尚未成功，结果暂不可用。')
+    if isinstance(job.task,BackfillTask):
+        from .rating_backfill import result as backfill_result
+        return backfill_result(job).model_dump(mode='json')
     if isinstance(job.task,BriefTask):
         from .sector_digest import read,identity,OUTPUT
         _,report=read(job.result_revision)

@@ -103,6 +103,7 @@
         },'button');
         trigger.disabled=ResearchJobs.busy('today-rating');bar.append(trigger);
       }
+      bar.append(link('超时补录 →','/history?mode=backfill','button'));
       put(host,'p','开盘后缺少今日研判时自动补做。常规收盘后 15 分钟开始正式收盘研判。','hint');
       if(state.analysis?.mode==='codex')put(host,'p','Codex 模式：自动准备并派发到绑定会话，校验回传后保存；应用未接通时保留等待状态，不回退其他模型。','hint');
       if(state.analysis?.mode==='deepseek')put(host,'p','DeepSeek API 模式：由后台执行，完成后写入每日评级矩阵。','hint');
@@ -373,6 +374,143 @@
       }catch(e){if(ctx.alive()&&e.name!=='AbortError'){loaded=false;body.textContent=e.message;}}
     });
   }
+  const backfillPath='/history?mode=backfill', backfillApi='/v1/research/rating-backfills';
+  const historicalTime=value=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+
+  function backfillMatrix(ctx,reports){
+    const panel=put(ctx.root,'section',null,'panel');
+    put(panel,'h2','补录对照 · 未来 20 个交易日');
+    put(panel,'p','大盘看 SPY 方向，其他标的看相对 SPY 表现。点击档位查看原始依据和反证。','hint');
+    const cards=new Map();
+    for(const entry of reports)for(const c of entry.report.cards){
+      if(!cards.has(c.id))cards.set(c.id,{name:c.name,entries:{}});
+      cards.get(c.id).entries[entry.period]=c;
+    }
+    const grid=put(panel,'div',null,'backfill-grid');
+    const main=put(grid,'div',null,'backfill-list'),detail=put(grid,'section',null,'backfill-detail');
+    const controls=[];
+    function select(entry,c,control){
+      for(const b of controls)b.setAttribute('aria-pressed',String(b===control));
+      detail.replaceChildren();
+      const {report,job}=entry;
+      put(detail,'p',entry.label+' · 事后补录 #'+job.result_revision,'eyebrow');
+      const title=put(detail,'div',null,'bar');put(title,'h2',c.name);title.append(grade(c));
+      put(detail,'p',ui.alignment[c.macro_alignment]||'','hint');
+      for(const reason of c.reasons)put(detail,'p',reason,'backfill-reason');
+      put(detail,'strong','重新评估条件');
+      put(detail,'p',c.falsifier,'backfill-reason');
+      const audit=report.audit,code=c.id==='US_MARKET'?'SPY.US':c.id;
+      const numbers=entry.verification?.observations?.[code];
+      if(numbers){
+        put(detail,'strong',audit.through+' · '+code+' 核验值');
+        const cells=[['未复权 / 前复权收盘',numbers.raw_close+' / '+numbers.forward_close],
+          ['20 / 63 日收益',ui.pct(numbers.return_20d)+' / '+ui.pct(numbers.return_63d)],
+          ['距 63 日高点',ui.pct(numbers.drawdown_63d)]];
+        const quote=numbers.quote;
+        if(quote)cells.push([quote.session==='pre_market'?'冻结盘前报价':'冻结时段报价',ui.pct(quote.change_pct)+' · '+when(quote.as_of)]);
+        detail.append(ui.table(['历史指标','当时数据'],cells));
+        if(numbers.company_as_of)put(detail,'p','公司数据采集于 '+when(numbers.company_as_of),'meta');
+      }
+      put(detail,'p','日线截至 '+audit.through+' · 原始核验 #'+audit.revision+' · '+audit.checked+' 个代码 × '+audit.sessions+' 个交易日','meta');
+      const quality=put(detail,'a','查看原日线核验 JSON','text-link');
+      quality.href='/v1/research/price-quality?through='+audit.through+'&revision='+audit.revision;
+      const refs=details(detail,'证据与版本');
+      put(refs,'p','冻结于 '+historicalTime(report.frozen_at)+' · 生成于 '+historicalTime(report.generated_at)+' 北京时间','meta');
+      put(refs,'p',report.source_version+' · '+report.model,'meta');
+      for(const id of [...c.macro_evidence_ids,...c.event_evidence_ids,...c.research_evidence_ids])put(refs,'p',id,'meta');
+      const raw=put(refs,'a','查看原始冻结包 #'+entry.source_revision,'text-link');
+      raw.href='/v1/research/manual-analysis/'+report.task.source_job_id+'?compact=true';
+      if(control&&window.innerWidth<=800)detail.scrollIntoView?.({block:'start'});
+    }
+    const order=s=>s==='US_MARKET'?0:s.startsWith('XL')?1:2;
+    const rows=[...cards].sort(([a],[b])=>order(a)-order(b)||a.localeCompare(b)).map(([s,record])=>{
+      const name=node('strong',record.name);put(name,'small',s,'ticker-label');
+      return [name,...reports.map(entry=>{
+        const c=record.entries[entry.period];if(!c)return '—';
+        const cell=button(c.grade??'?',()=>select(entry,c,cell),'history-cell');
+        cell.dataset.tone=c.grade??0;
+        cell.setAttribute('aria-label',record.name+' '+entry.label+' '+label(c));
+        controls.push(cell);return cell;
+      })];
+    });
+    main.append(ui.table(['研究标的',...reports.map(x=>x.label)],rows));
+    const last=reports.at(-1),market=last.report.cards.find(c=>c.id==='US_MARKET');
+    select(last,market||last.report.cards[0],null);
+    controls[reports.length-1]?.setAttribute('aria-pressed','true');
+  }
+
+  async function backfillView(ctx){
+    const states={missing:'无超时冻结包',published:'已有正式研判',pending:'原任务或窗口尚未结束',available:'可补录',
+      queued:'已排队',running:'补录中',retry_wait:'等待重试',succeeded:'已补录',failed:'补录未完成'};
+    ctx.setTitle('超时补录','研判 / 日期与版本');
+    document.getElementById('page-description').textContent='用当时冻结的证据重新研判。补录按实际完成时间单独保存，不写入每日评级、成绩单或模拟组合。';
+    const day=ctx.route.query.get('date');
+    try{
+      const data=await api(backfillApi+(day?'?day='+encodeURIComponent(day):''),{signal:ctx.signal,force:true});
+      if(!ctx.alive())return;
+      ctx.root.replaceChildren();
+      const panel=put(ctx.root,'section',null,'panel'),head=put(panel,'div',null,'bar');
+      put(head,'h2','选择纽约交易日');head.append(link('返回真实评级 →','/history','text-link'));
+      const bar=put(panel,'div',null,'history-controls');
+      const input=put(bar,'input');input.type='date';input.value=data.day;input.setAttribute('aria-label','补录交易日');
+      const jump=day=>ctx.navigate(backfillPath+'&date='+day,{scroll:false});
+      input.onchange=()=>{if(input.value)jump(input.value);};
+      if(data.recent.length)selection(bar,'有超时记录',[['','选择日期'],...data.recent.map(d=>[d,d])],data.day,v=>{if(v)jump(v);});
+      bar.append(button('刷新进度',ctx.reload));
+      const ready=data.items.filter(x=>x.state==='available');
+      async function submit(entry,btn){
+        return ResearchJobs.submit(backfillApi+'?day='+data.day+'&period='+entry.period,btn,'backfill:'+data.day+':'+entry.period,entry.label+'补录');
+      }
+      const controls=[];
+      if(ready.length>1){
+        const all=button('补录全部缺失场次',async()=>{
+          controls.forEach(b=>b.disabled=true);
+          for(const entry of ready)await submit(entry,null);
+          if(ctx.alive())ctx.reload();
+        },'button primary');
+        bar.append(all);controls.push(all);
+      }
+      put(panel,'p','每场使用首份超时冻结包，由本机 Codex 分批处理，可能消耗模型额度。日线按原核验版本复算，后续核验只供对照。','hint');
+      const strip=put(panel,'div',null,'backfill-strip');
+      for(const entry of data.items){
+        const {state,job,report}=entry,box=put(strip,'div',null,'backfill-slot');
+        const row=put(box,'div',null,'bar');
+        put(row,'strong',entry.label);ui.chip(row,states[state],state==='succeeded'?'ok':'');
+        if(entry.source_revision)put(box,'small','原包 #'+entry.source_revision+(report?' · 补录 #'+job.result_revision:''),'meta');
+        if(['available','failed'].includes(state)){
+          const btn=button((state==='failed'?'重试':'补录')+entry.label,async()=>{
+            controls.forEach(b=>b.disabled=true);
+            await submit(entry,btn);if(ctx.alive())ctx.reload();
+          });
+          controls.push(btn);box.append(btn);
+        }
+        if(job&&['queued','running','retry_wait'].includes(state))put(box,'p',job.message,'hint');
+        if(job?.error_message)put(box,'p',job.error_message,'job-error');
+        if(report){
+          const a=report.audit;
+          put(box,'p','原包 '+historicalTime(report.frozen_at)+' 北京\n补录 '+historicalTime(report.generated_at)+' 北京','backfill-clock');
+          put(box,'p',a.through+' · 日线复算 '+a.checked+' 个代码 × '+a.sessions+' 日','hint');
+          const check=entry.verification;
+          const originalReview=check?.original_review??a.review;
+          if(originalReview.length)put(box,'p','原包需复核 '+originalReview.join('、'),'job-warning');
+          if(check?.status==='matched')put(box,'p','与同日最新核验 #'+check.revision+' 一致','backfill-good');
+          if(check?.status==='unavailable')put(box,'p',check.message,'job-warning');
+          if(check?.changed?.length)put(box,'p','后续日线有修订，补录仍用原包 · '+check.changed.join('、'),'job-warning');
+          if(check?.review?.length)put(box,'p','最新日线需复核 · '+check.review.join('、'),'job-warning');
+          for(const [s,counts] of Object.entries(check?.duplicates||{}))
+            put(box,'p',s+' 同值重复已去重 · 原核验 '+counts[0]+' 条，最新 '+counts[1]+' 条','meta');
+          if(a.gaps.length)put(box,'p',a.gaps.join(' · '),'job-warning');
+        }
+      }
+      const reports=data.items.filter(x=>x.report);
+      if(reports.length)backfillMatrix(ctx,reports);
+      if(data.items.some(x=>['queued','running','retry_wait'].includes(x.state))){
+        const timer=setTimeout(()=>{if(ctx.alive())ctx.reload();},12000);
+        ctx.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+      }
+    }catch(error){if(ctx.alive()&&error.name!=='AbortError')ui.error(ctx.root,error.message,()=>ctx.navigate(backfillPath));}
+  }
+
   async function replayView(ctx){
     const query=ctx.route.query,symbol=query.get('symbol')||'US_MARKET',days=query.get('replay_days')||'7';
     const change=values=>ctx.navigate(ResearchRouting.withQuery(ctx.route,{...values,mode:'replay'}),{scroll:false});
@@ -387,11 +525,17 @@
     input.oninput=()=>input.setCustomValidity('');
     const params=new URLSearchParams({symbol,days});if(query.get('end'))params.set('end',query.get('end'));
     const generate=button('后台重算 '+days+' 个交易日',()=>ResearchJobs.submit('/v1/research/rating-replays?'+params,generate,'replay:'+symbol,'历史重算'),'button primary');
+    panel.append(link('用原始冻结包补录超时场次 →',backfillPath,'text-link'));
     generate.dataset.job='replay:'+symbol;generate.disabled=ResearchJobs.busy(generate.dataset.job);panel.append(generate);
     put(panel,'p','每个有效交易日请求一次 AI，可能产生模型费用；默认只处理当前标的。未指定截止日时取最近已收盘的交易日。','hint');
     try{
+      const mode=await api('/v1/research/rating-schedule',{signal:ctx.signal}).catch(()=>null);
+      if(mode?.analysis?.mode==='codex'){
+        generate.hidden=true;
+        put(panel,'p','当前 Codex 模式可查看已有重算。7 日和 20 日批量重算仅支持 API 模式，超时场次请使用上方的冻结包补录。','hint');
+      }
       const run=await api('/v1/research/rating-replays?'+params,{signal:ctx.signal,force:ctx.force});if(!ctx.alive())return;
-      if(!run){put(panel,'p','此范围尚无已完成重算，可点击上方按钮，任务在后台执行。','muted');return;}
+      if(!run){put(panel,'p','此范围尚无已完成重算。','muted');return;}
       put(panel,'p',run.request.symbol+' · '+run.points[0].date+' 至 '+run.request.end+' · 重算于 '+when(run.generated_at)+' · '+run.model_version,'meta');
       const series={name:run.request.symbol,scope:run.request.symbol==='US_MARKET'?'market':'stock',rated_days:run.points.filter(point=>point.grade!=null).length,
         points:run.points.map(point=>({...point,status:point.grade==null?'unrated':'rated',model_version:run.model_version}))};
@@ -426,7 +570,12 @@
       name.append(link(series.name,historyPath(series.symbol,null,Object.fromEntries(ctx.route.query))));put(name,'small',series.symbol,'ticker-label');
       series.points.forEach(point=>{
         const cell=row.insertCell();
-        if(point.status==='missing'){put(cell,'span','—','history-missing');return;}
+        if(point.status==='missing'){
+          if(point.trading_day&&series.symbol==='US_MARKET'){
+            const gap=link('—',backfillPath+'&date='+point.date,'history-missing');
+            gap.title='查看 '+point.date+' 可补录场次';gap.setAttribute('aria-label',gap.title);cell.append(gap);
+          }else put(cell,'span','—','history-missing');return;
+        }
         const control=button(point.grade??'?',()=>ctx.navigate(ResearchRouting.withQuery(ctx.route,{symbol:series.symbol,date:point.date,end:data.end,revision:null}),{scroll:false}),'history-cell');
         control.dataset.tone=point.grade??0;control.title=point.date+' · '+label(series,point.grade)+' · '+point.model_version;
         control.setAttribute('aria-label',series.name+' '+control.title);cell.append(control);
@@ -482,6 +631,7 @@
     if(['annual','storage'].includes(ctx.route.query.get('mode')))return ArchiveViews.view(ctx,ctx.route.query.get('mode'));
     if(['events','probabilities','experiments'].includes(ctx.route.query.get('mode')))return ResearchEvidenceViews.view(ctx,ctx.route.query.get('mode'));
     if(ctx.route.query.get('mode')==='validation')return validationView(ctx);
+    if(ctx.route.query.get('mode')==='backfill')return backfillView(ctx);
     if(ctx.route.query.get('mode')==='replay')return replayView(ctx);
     const query=ctx.route.query,days=query.get('days')||'30',model=query.get('model')||'',scope=query.get('scope')||'',symbol=query.get('symbol');
     const change=values=>ctx.navigate(ResearchRouting.withQuery(ctx.route,values),{scroll:false});

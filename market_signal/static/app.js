@@ -77,6 +77,10 @@
   });
   window.addEventListener('popstate',()=>render({scroll:false}));
   ResearchJobs.start({announce,complete:job=>{
+    if(current?.query.get('mode')==='backfill'||job.task?.kind==='rating-backfill'){
+      if(current?.query.get('mode')==='backfill'&&job.task?.kind==='rating-backfill')render({force:true,scroll:false});
+      return;
+    }
     if(current?.query.get('mode')==='briefings'){
       if(job.task?.kind==='sector-brief'&&(!current.query.get('job')||current.query.get('job')===job.id))render({force:true,scroll:false});
       return;

@@ -8,12 +8,12 @@
   const replay=job=>job.task?.kind==='history_replay';
   const macroReview=job=>job.task?.kind==='macro-review';
   const validation=job=>job.task?.kind==='validation';
-  const researchNames={'sector-brief':'美股综合简报','research-run':'联合研判','event-study':'事件研究','experiment':'模型对照','minute-coverage':'分钟覆盖核验','turning-points':'短线趋势采集'};
+  const researchNames={'rating-backfill':'历史补录','sector-brief':'美股综合简报','research-run':'联合研判','event-study':'事件研究','experiment':'模型对照','minute-coverage':'分钟覆盖核验','turning-points':'短线趋势采集'};
   const research=job=>job.task?.kind in researchNames;
   const maintenance=job=>['annual','archive'].includes(job.task?.kind);
   const taskName=job=>macroReview(job)?(job.task.origin==='verification'?'经济发布联动核验':'经济发布联动复评'):maintenance(job)?(job.task.kind==='annual'?'全年汇总':'存储归档'):research(job)?researchNames[job.task.kind]:validation(job)?'模型验证':replay(job)?job.symbol+'历史重算':(job.scope==='market'?'美股市场':job.symbol)+'研判';
-  const targetPath=job=>job.task?.kind==='sector-brief'?'/history?mode=briefings&job='+job.id:job.task?.kind==='research-run'?'/history?mode=research&job='+job.id:job.task?.kind==='turning-points'?'/market':maintenance(job)?'/history?mode='+(job.task.kind==='annual'?'annual&year='+job.task.year:'storage'):research(job)?'/history?mode='+(job.task.kind==='experiment'?'experiments':'events'):validation(job)?'/history?mode=validation':replay(job)?'/history?'+new URLSearchParams({mode:'replay',symbol:job.symbol,replay_days:job.task.days,end:job.task.end}):(job.scope==='market'?'/market':ResearchRouting.stockPath(job.symbol))+(job.status==='succeeded'&&job.result_revision?'?revision='+job.result_revision:'');
-  const jobKey=job=>maintenance(job)?(job.task.kind==='annual'?'annual:'+job.task.year:'archive'):research(job)?'research:'+job.task.kind+(job.task.experiment_id?':'+job.task.experiment_id:''):validation(job)?'validation':replay(job)?'replay:'+job.symbol:job.scope==='market'?'market-rating':'rating:'+job.symbol;
+  const targetPath=job=>job.task?.kind==='rating-backfill'?'/history?mode=backfill&date='+job.task.day:job.task?.kind==='sector-brief'?'/history?mode=briefings&job='+job.id:job.task?.kind==='research-run'?'/history?mode=research&job='+job.id:job.task?.kind==='turning-points'?'/market':maintenance(job)?'/history?mode='+(job.task.kind==='annual'?'annual&year='+job.task.year:'storage'):research(job)?'/history?mode='+(job.task.kind==='experiment'?'experiments':'events'):validation(job)?'/history?mode=validation':replay(job)?'/history?'+new URLSearchParams({mode:'replay',symbol:job.symbol,replay_days:job.task.days,end:job.task.end}):(job.scope==='market'?'/market':ResearchRouting.stockPath(job.symbol))+(job.status==='succeeded'&&job.result_revision?'?revision='+job.result_revision:'');
+  const jobKey=job=>job.task?.kind==='rating-backfill'?'backfill:'+job.task.day+':'+job.task.period:maintenance(job)?(job.task.kind==='annual'?'annual:'+job.task.year:'archive'):research(job)?'research:'+job.task.kind+(job.task.experiment_id?':'+job.task.experiment_id:''):validation(job)?'validation':replay(job)?'replay:'+job.symbol:job.scope==='market'?'market-rating':'rating:'+job.symbol;
   const latest=(symbol,revision)=>[...records.values()].filter(job=>job.symbol===symbol&&(!job.task||macroReview(job)||job.task.kind==='news-review')&&
     (!revision||job.status!=='succeeded'||job.result_revision===Number(revision))).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))[0];
   function busy(key){return submitting.has(key)||[...records.values()].some(job=>jobKey(job)===key&&active.has(job.status));}
@@ -39,7 +39,9 @@
     }
     put(host,'small','任务 '+job.id.slice(0,8)+' · 第 '+job.attempt+'/'+job.max_attempts+' 次 · '+when(job.updated_at),'job-meta');
     if(job.error_message&&(job.status==='failed'||job.status==='retry_wait'))put(host,'p',job.error_message,'job-error');
-    if(job.status==='failed')host.append(button('重试研判',event=>submit('/v1/analysis-jobs/'+job.id+'/retry',event?.currentTarget,null,'重试研判')));
+    if(!job.task&&job.scope==='market'&&job.error_code==='manual_expired')
+      host.append(link('查看历史补录 →','/history?mode=backfill&date='+job.request_day,'text-link'));
+    else if(job.status==='failed')host.append(button('重试研判',event=>submit('/v1/analysis-jobs/'+job.id+'/retry',event?.currentTarget,null,'重试研判')));
   }
   function render(){
     const items=[...records.values()].sort((a,b)=>(active.has(b.status)-active.has(a.status))||(new Date(b.created_at)-new Date(a.created_at)));

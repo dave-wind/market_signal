@@ -1426,3 +1426,32 @@ test('market shows Beijing session date rollover and same-session leaders, never
   assert.equal(pinned.calls.some(c=>c.url.includes('session-board')),false);
   assert.doesNotMatch(pinned.view(),/北京时间 · 美股四时段/);
 });
+
+test('historical backfill is opt-in, shows pinned prices, and does not navigate to a live rating',async()=>{
+  const day='2026-12-22',url='/history?mode=backfill&date='+day,base='/v1/research/rating-backfills?day='+day;
+  let state='available';
+  const task={kind:'rating-backfill',day,period:'close',source_revision:123,source_job_id:'b'.repeat(32)};
+  const run=()=>({...job(state),task,symbol:'US_MARKET',scope:'market'});
+  const report={task,frozen_at:'2026-12-22T21:17:00Z',generated_at:'2026-12-23T06:02:00Z',
+    source_version:'us-ratings/3.4.0',model:'test',audit:{through:day,revision:15,review:[],checked:21,sessions:64,gaps:['跨资产数据缺失']},
+    cards:[{id:'US_MARKET',scope:'market',name:'美股市场',grade:3,reasons:['收盘样本','原始依据'],falsifier:'验证条件',macro_evidence_ids:[],event_evidence_ids:[],research_evidence_ids:[]}]};
+  const app=harness(url,(path,options)=>{
+    if(path.startsWith('/v1/analysis-jobs?'))return {worker_online:true,jobs:state==='available'?[]:[run()]};
+    if(options.method==='POST'){state='queued';return run();}
+    if(path===base)return {day,recent:[day],items:[
+      {period:'pre',label:'盘前',state:'published'},
+      {period:'query',label:'按需',state:'missing'},
+      {period:'close',label:'收盘',source_revision:123,state,job:state==='available'?null:run(),
+        report:state==='succeeded'?report:null,verification:{status:'matched',revision:18,observations:{'SPY.US':{raw_close:700,forward_close:699}}}}]};
+  });
+  await settle();
+  assert.match(app.view(),/已有正式研判/);assert.match(app.view(),/无超时冻结包/);
+  assert.equal(app.calls.some(x=>x.method==='POST'),false);
+  const button=app.controls().find(x=>x.textContent==='补录收盘');
+  await button.onclick();await settle();assert.equal(app.calls.filter(x=>x.method==='POST'&&x.url===base+'&period=close').length,1);
+  assert.equal(app.context.ResearchJobs.targetPath(run()),url);
+  state='succeeded';await app.context.ResearchJobs.refresh();await settle();
+  for(const check of [/已补录/,/跨资产数据缺失/,/原始依据/,/验证条件/,/700 \/ 699/,/同日最新核验/])assert.match(app.view(),check);
+  assert.equal(app.calls.filter(x=>x.method==='POST').length,1);
+  assert.equal(app.context.location.pathname,'/history');
+});
