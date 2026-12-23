@@ -62,29 +62,19 @@ class Panel(Contract):
 
 def _last_delivery(period, cutoff):
     """Compare with what the group actually received, including its original membership."""
-    if period == 'pre':
+    if period not in PERIODS[1:]:
         return None
-    from . import feishu_push, sector_digest, sector_schedule
+    from . import sector_digest, sector_schedule
 
-    for job in sector_schedule.recent():
-        if (
-            job.status != 'succeeded'
-            or job.task.period not in PERIODS
-            or PERIODS.index(job.task.period) >= PERIODS.index(period)
-            or job.task.day != cutoff.astimezone(NY).date()
-            or not job.finished_at
-            or job.finished_at > cutoff
-        ):
-            continue
-        receipt = feishu_push.receipt(job.result_revision)
-        if not receipt or receipt.status != 'sent' or receipt.at > cutoff:
-            continue
-        rid, report = sector_digest.read(job.result_revision)
+    earlier = PERIODS[:PERIODS.index(period)]
+    for sent_at, revision, earlier_period in sector_schedule.sent_briefings(earlier, cutoff):
+        rid, report = sector_digest.read(revision)
         snap = report.snapshot
         panel = snap.rating_changes
         if (
-            snap.cutoff <= cutoff
-            and snap.period == job.task.period
+            snap.cutoff <= sent_at
+            and snap.cutoff.astimezone(NY).date() == cutoff.astimezone(NY).date()
+            and snap.period == earlier_period
             and panel
             and panel.model_version == ratings.VERSION
             and panel.rows

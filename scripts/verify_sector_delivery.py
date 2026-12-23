@@ -26,6 +26,10 @@ def run():
             with connect_from_env() as db:db_schema.initialize(db,['msr_v1_resource','msr_v1_analysis_job','msr_v1_analysis_worker'])
             cfg=news.settings()
             now=datetime.now(timezone.utc)
+            # Synthetic grade in the disposable database only. Yesterday 2, delivered 4, now 3.
+            ratings=digest.briefing_ratings
+            sector=next(r for r in panel.rows if r.group=='sector')
+            sector.current=ratings.Mark(revision=44,grade=4,available_at=now)
             sample=reference.snapshot.model_copy(update={'period':'mid','cutoff':now,'triggers':[],'rating_changes':panel})
             answer=reference.analysis.model_copy(update={'urgent':False})
             # A synthetic slot, never inserted into the operator's DB. The actual wall clock is untouched.
@@ -67,7 +71,25 @@ def run():
                 assert api.call_count==sink.call_count==1
                 assert sink.call_args.args[1]==payload
                 assert feishu.receipt(pin).attempt==1
+                # Bury the delivered card outside the dashboard without running any extra jobs.
+                for i in range(15):
+                    clock.enqueue(job.task.model_copy(update={'period':'manual' if i%2 else 'alert',
+                                                               'bucket':f'noise-{i}','push':False}))
+                assert all(j.id!=job.id for j in clock.recent())
+                cutoff=datetime.now(timezone.utc)
+                assert ratings._last_delivery('mid',cutoff) is None
+                assert ratings._last_delivery('late',now) is None
+                current_mark=ratings.Mark(revision=45,grade=3,available_at=cutoff)
+                close_mark=ratings.Mark(revision=43,grade=2,available_at=now)
+                with patch.object(ratings.watchlist,'list_followed',return_value=[]),\
+                     patch.object(ratings,'history',return_value=[]),\
+                     patch.object(ratings,'_marks',side_effect=[{sector.symbol:current_mark},{sector.symbol:close_mark}]):
+                    changes=ratings.freeze('late',cutoff,{sector.symbol:{'name':sector.name}})
+                assert changes.baseline==f'{news.LABELS["mid"]} #{pin}'
+                assert changes.rows[0].previous==sector.current and changes.rows[0].delta==-1
+                assert sink.call_count==api.call_count==1
                 print(json.dumps({'status':'passed','reference':rid,'admissions':6,'model_calls':api.call_count,
+                    'intervening_jobs':15,'rating_delta':changes.rows[0].delta,
                     'automatic_passes':2,'duplicate_pushes':len(packets),'sink_deliveries':sink.call_count,
                     'rating_charts':len(charts),'external_requests':0,'original_db_untouched':True}))
         finally:

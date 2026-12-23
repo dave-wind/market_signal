@@ -100,35 +100,81 @@ class ScheduledRatingsTests(TestCase):
             self.assertTrue(all(call.args[1] == NOW for call in load.call_args_list))
 
     def test_only_confirmed_same_day_earlier_period_is_baseline(self):
-        def job(rev, period):
-            return NS(
-                status='succeeded',
-                task=NS(day=NOW.date(), period=period),
-                result_revision=rev,
-                finished_at=NOW - timedelta(minutes=10),
-            )
+        def receipt(rev, at, status='sent', channel='webhook'):
+            data = push.Delivery(revision=rev, status=status, at=at, attempt=1, detail='test',
+                                 payload_hash='test', channel=channel)
+            return rev, at, data.model_dump(mode='json')
 
-        jobs = [job(5, 'alert'), job(4, 'close'), job(3, 'late'), job(2, 'mid'), job(1, 'pre')]
-
-        def receipt(rev):
-            return NS(
-                status='uncertain' if rev == 3 else 'sent',
-                at=NOW + timedelta(minutes=1 if rev == 2 else -1),
-            )
+        sent = NOW - timedelta(minutes=1)
+        records = {
+            1: receipt(1, sent, channel='app'),  # earlier job delivered last
+            2: receipt(2, sent - timedelta(minutes=1)),
+            3: receipt(3, NOW, 'uncertain'),
+            4: receipt(4, NOW + timedelta(microseconds=1)),
+            5: receipt(5, NOW - timedelta(days=1)),
+            6: receipt(6, NOW, 'sending'),
+            7: receipt(7, NOW, 'rejected'),
+            8: receipt(8, NOW, 'retry_wait'),
+            9: receipt(10, NOW),  # receipt for another report
+        }
+        stored = {push.PREFIX + str(rid): row for rid, row in records.items()}
+        candidates = [(k, 'late') for k in range(12, 2, -1)] + [(2, 'mid'), (1, 'pre')]
+        reports = {k: sample(period) for k, period in candidates}
+        for r in reports.values():
+            r.snapshot.cutoff = NOW - timedelta(minutes=5)
 
         with (
-            patch.object(schedule, 'recent', return_value=jobs),
-            patch.object(push, 'receipt', side_effect=receipt),
-            patch.object(digest, 'read', return_value=(1, sample('pre'))) as read,
+            patch.object(schedule.jobs, 'database') as db,
+            patch.object(schedule, 'resources_at', return_value=stored) as receipts,
+            patch.object(digest, 'read', side_effect=lambda rid: (rid, reports[rid])) as read,
         ):
+            cur = db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            cur.fetchall.return_value = candidates
             label, baseline = br._last_delivery('close', NOW)
+            self.assertEqual(cur.execute.call_args.args[1][-2:], ('2026-12-14', ('pre', 'mid', 'late')))
+            self.assertEqual(receipts.call_args.args[1:], (push.Delivery, NOW))
             read.assert_called_once_with(1)
             self.assertIn('#1', label)
             self.assertEqual(baseline['XLE.US'].revision, 2)
-            old = sample('pre')
-            old.snapshot.rating_changes.model_version = 'other'
-            read.return_value = (1, old)
+            reports[1].snapshot.rating_changes.model_version = 'other'
+            self.assertIn('#2', br._last_delivery('close', NOW)[0])
+            reports[2].snapshot.rating_changes.rows = []
             self.assertIsNone(br._last_delivery('close', NOW))
+
+    def test_card_uses_last_delivery_after_busy_intraday_queue(self):
+        delivered = sample('mid')
+        delivered.snapshot.cutoff = NOW - timedelta(minutes=1)
+        delivered.snapshot.rating_changes.rows[1].current = mark(40, 4)
+        with (
+            patch.object(schedule, 'recent', side_effect=AssertionError('truncated job list')),
+            patch.object(schedule, 'sent_briefings', return_value=[(NOW, 50, 'mid')]) as sent,
+            patch.object(digest, 'read', return_value=(50, delivered)),
+            patch.object(br.watchlist, 'list_followed', return_value=[]),
+            patch.object(br, 'history', return_value=[]),
+            patch.object(br, '_marks', side_effect=[{'XLE.US': mark(60, 3)}, {'XLE.US': mark(20, 2)}]) as marks,
+        ):
+            p = br.freeze('late', NOW, {'XLE.US': {'name': '能源'}})
+            sent.assert_called_once_with(('pre', 'mid'), NOW)
+            marks.assert_called_once()
+            self.assertEqual((p.baseline, p.rows[0].delta), ('盘中追踪 #50', -1))
+            current = sample('late')
+            current.snapshot.rating_changes = p
+            text = str(push.card(current, 60))
+            self.assertIn('↓ 1 项下调', text)
+            self.assertIn('4→3', text)
+
+    def test_no_sent_card_falls_back_to_previous_close_across_ny_midnight(self):
+        # UTC Tuesday is still Monday in New York. Earlier NY-day reports cannot carry over.
+        at = datetime(2026, 12, 15, 1, tzinfo=UTC)
+        with (
+            patch.object(schedule, 'sent_briefings', return_value=[]),
+            patch.object(br.watchlist, 'list_followed', return_value=[]),
+            patch.object(br, 'history', return_value=[]),
+            patch.object(br, '_marks', side_effect=[{'XLE.US': mark(3, 3)}, {'XLE.US': mark(2, 2)}]),
+        ):
+            p = br.freeze('close', at, {'XLE.US': {'name': '能源'}})
+        self.assertEqual(p.baseline, '2026-12-11 正式收盘版')
+        self.assertEqual(p.rows[0].delta, 1)
 
     def test_missing_index_and_large_lists_do_not_break_delivery(self):
         with (

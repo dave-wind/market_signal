@@ -10,7 +10,7 @@ from . import research_jobs as jobs,ratings,briefing_ratings
 from .evidence_contract import Contract
 from .market_context import NY
 from .macro_commentary import deepseek_agent
-from .resource_store import ResourceNotFound,committed_resource,update_on_change
+from .resource_store import ResourceNotFound,committed_resource,resources_at,update_on_change
 
 log=logging.getLogger('market_signal.briefing')
 BUDGET=news.VERSION+':alerts'
@@ -93,6 +93,40 @@ def recent(limit=15):
                     "JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.kind'))='sector-brief' "
                     "ORDER BY create_time DESC,job_id DESC LIMIT %s",(news.VERSION,limit))
         return [jobs._job(row) for row in cur.fetchall()]
+
+
+def sent_briefings(periods, cutoff):
+    """Earlier scheduled reports visible at cutoff, newest confirmed delivery first."""
+    if not periods:
+        return []
+    day = cutoff.astimezone(NY).date()
+    start = datetime.combine(day, datetime.min.time(), NY).astimezone(timezone.utc).replace(tzinfo=None)
+    end = cutoff.astimezone(timezone.utc).replace(tzinfo=None)
+    # Scope the indexed job search to this NY day. Unrelated work cannot displace a report.
+    with jobs.database() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT result_revision, JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.period')) "
+            "FROM msr_v1_analysis_job WHERE symbol=%s AND create_time BETWEEN %s AND %s "
+            "AND model_version=%s AND status='succeeded' AND finished_at<=%s "
+            "AND result_revision IS NOT NULL AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.kind'))='sector-brief' "
+            "AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.day'))=%s "
+            "AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.period')) IN %s",
+            (ratings.MARKET, start, end, news.VERSION, end, day.isoformat(), tuple(periods)),
+        )
+        candidates = cur.fetchall()
+    # Read the last receipt actually committed by cutoff, including webhook-to-app fallback.
+    keys = [feishu.PREFIX + str(rid) for rid, _ in candidates]
+    receipts = resources_at(keys, feishu.Delivery, cutoff)
+    sent = []
+    for rid, period in candidates:
+        row = receipts.get(feishu.PREFIX + str(rid))
+        if not row:
+            continue
+        receipt = feishu.Delivery.model_validate(row[2])
+        if (receipt.revision == rid and receipt.status == 'sent' and receipt.at <= cutoff
+                and receipt.at.astimezone(NY).date() == day):
+            sent.append((receipt.at, rid, period))
+    return sorted(sent, reverse=True)
 
 
 def reconcile(cfg,now):
