@@ -62,6 +62,31 @@ class SourceTests(TestCase):
         x=sources.parse_outlook(raw,NOW+timedelta(days=14))
         self.assertEqual(x['windows']['6-10']['end'],'2027-01-04')
 
+    def test_outlook_cross_year_with_both_years_and_legacy_forms(self):
+        raw=OUTLOOK.replace('Fri December 11 2026','Tue December 22 2026').replace(
+            'Dec 17 - 21 2026','Dec 28, 2026 - Jan 01, 2027').replace(
+            'Dec 19 - 25 2026','Dec 30, 2026 - Jan 05, 2027')
+        now=NOW+timedelta(days=11)
+        parsed=sources.parse_outlook(raw,now)
+        self.assertEqual(parsed['source_date'],'2026-12-22')
+        self.assertEqual({k:(v['start'],v['end']) for k,v in parsed['windows'].items()},
+                         {'6-10':('2026-12-28','2027-01-01'),'8-14':('2026-12-30','2027-01-05')})
+        self.assertEqual(parsed['windows']['6-10']['states']['IA']['precipitation'],'N')
+        self.assertEqual(parsed['windows']['8-14']['states']['IA']['precipitation'],'B')
+        for text in (raw.replace(', 2026 -',' -'),raw.replace(', 20',' 20')):
+            self.assertEqual(sources.parse_outlook(text,now),parsed)
+        for before,after in [('28, 2026','28, 2027'),('30, 2026','30, 2025'),
+                             ('01, 2027','01, 2026'),('05, 2027','05, 2026'),
+                             ('Jan 01','Jan 02'),('Dec 30','Dec 31')]:
+            with self.subTest(after=after), self.assertRaises(ValueError):
+                sources.parse_outlook(raw.replace(before,after),now)
+
+    def test_outlook_cross_year_without_start_year_requires_the_correct_end_year(self):
+        raw=OUTLOOK.replace('Fri December 11 2026','Tue December 22 2026').replace(
+            'Dec 17 - 21 2026','Dec 28 - Jan 01, 2026').replace('Dec 19 - 25 2026','Dec 30 - Jan 05, 2027')
+        with self.assertRaises(ValueError):
+            sources.parse_outlook(raw,NOW+timedelta(days=11))
+
     def test_drought_uses_exact_week_and_cumulative_area(self):
         raw=('MapDate,StateAbbreviation,None,D0,D1,D2,D3,D4,StatisticFormatID\n'
              '20261208,IA,30,70,35,10,5,0,1\n20261201,IA,40,60,30,13,8,0,1')

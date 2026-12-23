@@ -20,6 +20,10 @@ STATES = {
     'ND': ('N DAKOTA', '38', '北达科他'),
 }
 MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split()
+OUTLOOK_DATES = re.compile(
+    r'OUTLOOK FOR\s+(?P<first_month>[A-Z]+)\s+(?P<first_day>\d{1,2})(?:,?\s+(?P<first_year>\d{4}))?'
+    r'\s*-\s*(?:(?P<last_month>[A-Z]+)\s+)?(?P<last_day>\d{1,2}),?\s+(?P<last_year>\d{4})\b'
+)
 
 
 def month(name):
@@ -54,11 +58,14 @@ def parse_outlook(raw, now):
     for start, end in ((6,10),(8,14)):
         key = f'{start}-{end}'
         block = text.partition(key+' DAY OUTLOOK TABLE')[2].split('DAY OUTLOOK TABLE')[0][:1850]
-        dates = re.search(r'OUTLOOK FOR\s+([A-Z]+)\s+(\d{1,2})\s*-\s*(?:([A-Z]+)\s+)?(\d{1,2}),?\s+(\d{4})',block)
+        dates = OUTLOOK_DATES.search(block)
         require(dates)
         first, last = [published.date()+timedelta(days=n) for n in (start,end)]
-        require((month(dates[1]),int(dates[2]),month(dates[3] or dates[1]),int(dates[4])) ==
-                (first.month,first.day,last.month,last.day) and int(dates[5]) in (first.year,last.year))
+        # CPC may omit the start year or the repeated month. Check each endpoint independently.
+        require(date(int(dates['first_year'] or first.year), month(dates['first_month']),
+                     int(dates['first_day'])) == first)
+        require(date(int(dates['last_year']), month(dates['last_month'] or dates['first_month']),
+                     int(dates['last_day'])) == last)
         states = {}
         for code,(label,_,_) in STATES.items():
             cells = re.findall(r'\b'+label+r'\s+([ABN])\s+([ABN])\b',block)
