@@ -16,7 +16,7 @@ HELP = [
     '市场与行情 · 最近大盘怎么样？美股什么时候开盘？NVDA 现在多少钱？',
     '个股与风险 · 苹果和特斯拉谁更强？英伟达的财报和估值？TSLA 短线趋势、评级历史、反证条件？',
     '行业与事件 · 哪些板块强？半导体新闻、AI 算力、电力能源、机器人、加密资产、农业天气。',
-    '经济与验证 · 这周经济日历、利率和 VIX、模拟组合净值、模型验证、行业实验、下次推送。',
+    '经济与验证 · 这周经济日历、利率和 VIX、模拟组合净值、大盘看得准吗、行业实验、下次推送。',
     '可以用中文名或美股代码。一次最多问三个问题，用问号或分号隔开。指定旧版可问“苹果 #15631”。研究评级不是上涨概率。',
 ]
 
@@ -41,15 +41,18 @@ def rating_card(book, target, keyword='美股研判', *, review=False):
     market = target == ratings.MARKET
     symbol = 'SPY.US' if market else target
     prices = (book.evidence.get('prices') or {}).get(symbol) or {}
-    grade = {1: '很不利', 2: '偏弱', 3: '中性', 4: '偏强', 5: '很有利'}.get(c.grade, '资料不足')
-    label = 'SPY 方向' if market else '相对 SPY'
-    lines = [f'未来 {book.horizon} 个交易日 · {label} · {grade}' + (f' {c.grade}/5' if c.grade else '')]
+    outlook = (['明显看跌 SPY', '偏向看跌 SPY', '暂时看不清 SPY 的涨跌方向', '偏向看涨 SPY', '明显看涨 SPY']
+               if market else ['明显倾向跑输 SPY', '可能跑输 SPY', '暂时看不出和 SPY 谁更强', '可能跑赢 SPY', '明显倾向跑赢 SPY'])
+    lines = [f'未来 {book.horizon} 个交易日，{outlook[c.grade-1]}（{c.grade}/5）。'
+             if c.grade else '资料不足，暂时无法判断方向。']
     if prices.get('close') is not None:
         lines.append(
             f'{book.source_session} 常规收盘 {prices["close"]} 美元 · 近20日 {push.pct(prices.get("return_20d"))}'
         )
-    lines.extend(c.reasons)
-    lines.append('复核条件 · ' + c.falsifier)
+    if c.reasons:
+        lines.append('为什么这么看' if c.grade else '还缺什么')
+        lines.extend(c.reasons)
+    lines.append('什么情况会改变判断 · ' + c.falsifier)
     lines.append(
         f'评级 #{book.revision_id} · {book.published_at.astimezone(push.BJ):%Y-%m-%d %H:%M} 北京时间 · 仅供研究'
     )
@@ -433,7 +436,19 @@ def _brief(query):
     )
 
 
+def market_check_requested(query):
+    return bool(re.search(r'大盘|美股市场|^SPY\b|^SPY(?=[\u4e00-\u9fff])', query, re.I) and re.search(
+        '准不准|准吗|准么|看得准|看对|对了几次|方向对|判断对|研判对|验证|命中率|准确率|模糊的正确|胜率|回测',query))
+
+
 def _special(query):
+    if market_check_requested(query):
+        from .research_validation import ValidationBoard, latest, market_readout
+        saved = ValidationBoard.model_validate(latest())
+        return card('Dave 大盘方向看对了吗', [
+            *market_readout(saved),
+            f'{saved.plan.model_version} · 这里看 SPY 的涨跌，模拟组合另看个股和行业 ETF 的表现。',
+        ])
     if re.search('加密|比特币|以太坊|BTC|ETH(?!A)', query, re.I):
         from .crypto_market import board
 
@@ -484,11 +499,20 @@ def _special(query):
         data = status()
         row = data.get('latest')
         if not row:
-            return card('Dave 模拟组合', ['尚无模拟账页。'])
+            return card('Dave 模拟组合', ['还没有可查看的模拟交易记录。'])
+        initial = (data.get('policy') or {}).get('initial_usd')
+        comparison = ''
+        if initial and initial > 0:
+            gap = (row.nav_usd - row.benchmark_usd) / initial * 100
+            relative = '和同期 SPY 基本持平' if abs(gap) < .005 else (
+                f'{"跑赢" if gap > 0 else "跑输"}同期 SPY {abs(gap):.2f} 个百分点')
+            comparison = f'扣费后累计收益 {row.nav_usd / initial - 1:+.2%}，{relative}。'
         return card(
             'Dave 本地模拟组合',
             [
                 f'{row.day} · 模拟净值 {row.nav_usd:,.2f} 美元',
+                comparison,
+                '模拟组合按评级选择个股和行业 ETF。SPY 只用来比较同期表现。',
                 f'同期 SPY 对照 {row.benchmark_usd:,.2f} 美元 · 累计模拟费用 {row.total_cost_usd:,.2f} 美元',
                 f'最大回撤 {row.max_drawdown_pct:.2f}% · 账页 #{data["day_revision"]} · 仅为模拟验证',
             ],
@@ -578,6 +602,8 @@ def _one(query, *, app=None):
         return menu('仅提供只读市场研究，不能查询个人账户、发送交易指令或查看系统配置。')
     now = datetime.now(timezone.utc)
     query=normalize_dates(query,now)
+    if market_check_requested(query):
+        return _special(query)
     if re.search('日历|经济数据|公布时间|几号公布|什么时候公布|几时公布|几点公布|下周有|日程', query):
         return _calendar(query, now)
     if re.search('推送时间|下次推送|几点|休市|开盘时间|收盘时间|交易时间|什么时候开盘', query):

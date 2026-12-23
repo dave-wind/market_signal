@@ -27,7 +27,7 @@
     const {entries,cpc,usdm}=conditions(d);
     if(!cpc&&!usdm?.states)return;
     const panel=details(box,'产区天气与干旱 · '+entries.length+' 个样本州');
-    put(panel,'p','NOAA 气温与降水相对常年。D2 及以上按全州面积计，包含更重等级，不代表农田受损比例。','hint');
+    put(panel,'p','NOAA 把气温和降水与常年比较。D2 及以上表示严重或更重的干旱，面积占比按全州计算，无法直接推算多少农田受损。','hint');
     const old=d.releases.outlook?.previous;
     panel.append(table(['样本州','未来 6–10 天 · '+span(cpc?.['6-10']),'未来 8–14 天 · '+span(cpc?.['8-14']),
       '干旱图日期','D2 及以上','较上周'],entries.map(([code,name])=>{
@@ -93,14 +93,14 @@
       const date=d.releases[k]?.data.source_date;
       chip(strip,names[k]+' · '+(date?date.slice(0,k==='wasde'?7:10)+' · ':'')+(status[v]||v));
     }
-    put(box,'p','偏暖偏干属于气候展望。判断减产还要检查生长阶段、优良率及库存变化。过期或停更数据仅用于回看。','hint');
+    put(box,'p','预报偏暖、少雨，作物就会减产吗？还要看雨水少在哪个生长阶段、作物长势和库存怎么变。过期资料只供回看。','hint');
     climate(box,d);
     balance(box,d);
     const companies=Object.entries(d.markets).filter(([,x])=>x.kind==='company_sample');
     const firms=details(box,'产业链观察 · '+companies.length+' 家公司');
     firms.append(table(['公司','观察环节','股价（美元）','涨跌','报价时间'],companies.map(([s,x])=>[
       link(s,'/stocks/'+s),x.name,qty(x.last),change(x.change_pct,'%'),x.at?when(x.at):'—'])));
-    put(firms,'p','固定样本，未按收入占比加权。原料涨价可能增加下游饲料和加工成本。','hint');
+    put(firms,'p','这些公司没有按收入占比加权。原料涨价时，饲料和加工企业的成本也可能跟着涨。','hint');
     put(firms,'p','2026 年 10 月 1 日后，CTVA 观察植保，VYLR 观察种子业务。旧观测保留原标签，不能沿用为今天的业务分类。','hint');
     const more=details(box,'原始资料与接收时点');
     const allowed=['www.cpc.ncep.noaa.gov','droughtmonitor.unl.edu','www.usda.gov','esmis.nal.usda.gov'];
@@ -116,7 +116,7 @@
   function validation(box,report){
     const part=details(box,'农业前瞻验证 · '+report.dates+' 个合格收盘日');
     put(part,'p','仅计实际归档的收盘简报。下一常规收盘起算，1、5 日跟踪，20 日为主。MOO 相对 SPY 用百分点，期货基金按绝对收益率。','hint');
-    if(!report.dates){put(part,'p','尚无合格答卷，不补写历史预测。','hint');return;}
+    if(!report.dates){put(part,'p','暂时没有可以验证的收盘判断。历史补录不计入成绩。','hint');return;}
     part.append(table(['代码','模型','20 日到期','待到期','中性','待核实','缺数','动量配对','命中差'],report.summaries.map(x=>[
       x.code,x.model+' · '+x.prompt_version,x.observed,x.pending,x.neutral,x.abstained,x.missing,x.paired,change(x.hit_delta_pp,' 个百分点')])));
     part.append(table(['入场','产品','原判断','1 日','5 日','20 日','原简报'],report.rows.slice(-25).map(r=>[

@@ -130,7 +130,7 @@ class MacroFactorTests(TestCase):
         board=self.compile({'indicators':assessment()['indicators']},history=[])
         self.assertIsNone(board.dimensions['policy']['score'])
         self.assertIsNone(board.state_score)
-        self.assertIn('覆盖不足',board.outlook)
+        self.assertIn('关键数据还不够',board.outlook)
 
     def test_adp_unverified_scale_is_not_a_factor(self):
         data=assessment()

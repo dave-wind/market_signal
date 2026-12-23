@@ -54,16 +54,16 @@
           rating(proxy,card,book.evidence.factor_research);
           const path=ResearchRouting.stockPath(row.proxy)+'?revision='+book.revision_id;
           proxy.append(link('查看本次依据与历史 →',path,'text-link'));
-          put(proxy,'p','未来 20 个美股交易日相对 SPY 的判断 · 诊断窗口 1 / 5 日','meta');
+          put(proxy,'p','评级比较这只美股产品和 SPY 的表现。币价按自然日变化，美股按交易日统计。','meta');
         }else put(proxy,'p','尚无该主题的保存评级，更新整批研判后接续历史。','muted');
         proxy.append(link('产品资料',row.url,'text-link'));
         if(!fixed&&frozen){
           const prior=frozen.assets.find(item=>item.symbol===row.symbol);
-          if(prior){const evidence=details(panel,'本次研判冻结的现货依据');spot(evidence,prior,frozen.source);}
+          if(prior){const evidence=details(panel,'做出这次判断时的现货价格');spot(evidence,prior,frozen.source);}
         }
       }
       if(!fixed){quotes.refreshButton(toolbar);quotes.start();}
-      const context=details(ctx.root,'本次宏观依据与评价口径');
+      const context=details(ctx.root,'当时的经济数据和比较方法');
       if(book?.evidence.macro_factors)showMacroFactors(book.evidence.macro_factors,context);
       else put(context,'p','等待包含加密主题的研判保存宏观证据。','muted');
       (data.gaps||[]).forEach(gap=>put(context,'p',gap,'hint'));

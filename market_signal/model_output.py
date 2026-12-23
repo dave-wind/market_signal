@@ -6,6 +6,16 @@ from .resource_store import ResourceUnavailable
 
 log=logging.getLogger('market_signal.model-output')
 
+# Only apply to reader-facing prose. Keep data extraction and registered experiments unchanged.
+PLAIN_ZH = (
+    '写给平时关注市场的中文读者。只调整文字表达，保留要求的字段、评级规则、引用和字数限制。'
+    '先用一句短话回答问题，再挑最关键的事实，说明它为什么会影响判断。'
+    '写清谁在涨跌、和谁比、看多长时间。把专业术语解释为对企业或市场的具体影响，'
+    '区分高于预期与比上期增长。不要堆术语或在正文罗列内部编号。'
+    '有分歧就写哪两点不一致，资料不足就说缺什么。需要反证时写“如果……，我会重新考虑”，'
+    '给出能观察到的具体变化，别只写“持续关注”。不要编造数字、因果关系或买卖建议。'
+)
+
 
 def json_instructions(instructions,model):
     return instructions+'\n输出必须符合此 JSON Schema：'+json.dumps(model.model_json_schema(),ensure_ascii=False)

@@ -36,7 +36,15 @@
   };
   const labels = card => (card.scope === 'market' ? ['暂无评级','很不利','不利','中性','有利','很有利'] : ['暂无评级','强烈看淡','看淡','中性','看好','强烈看好']);
   const label = (card,grade=card.grade) => labels(card)[grade || 0];
-  const alignment = {supports:'宏观与价格相符',conflicts:'宏观与价格冲突',mixed:'证据存在分歧',insufficient_data:'宏观依据不足'};
+  const alignment = {supports:'经济数据和价格走势指向同一方向。',conflicts:'经济数据和价格走势给出了相反的信号。',mixed:'目前的证据有分歧。',insufficient_data:'经济数据还不够，暂时无法交叉核对。'};
+  function ratingSentence(card) {
+    if(!card.grade)return '资料还不够，暂时无法判断方向。';
+    const market=card.scope==='market'||card.id==='US_MARKET';
+    const view=market
+      ?['明显看跌 SPY','偏向看跌 SPY','暂时看不清 SPY 的涨跌方向','偏向看涨 SPY','明显看涨 SPY']
+      :['明显倾向跑输 SPY','可能跑输 SPY','暂时看不出和 SPY 谁更强','可能跑赢 SPY','明显倾向跑赢 SPY'];
+    return '未来 20 个交易日，'+view[card.grade-1]+'。';
+  }
   async function api(url,{method='GET',signal,force=false,body}={}) {
     const saved=cache.get(url);
     if (method==='GET' && !force && saved && Date.now()-saved.at<60000) return saved.data;
@@ -114,14 +122,15 @@
     (options.chips||[]).forEach(([text,tone])=>chip(chips,text,tone));
     const rail=put(hero,'div',null,'grade-rail');rail.setAttribute('aria-label',label(card)+'，'+(card.grade??'暂无')+' / 5 档');
     labels(card).slice(1).forEach((name,index)=>{const step=put(rail,'span',name);step.dataset.tone=index+1;if(card.grade===index+1){step.classList.add('selected');step.setAttribute('aria-current','step');}});
-    put(hero,'p',alignment[card.macro_alignment]||'','verdict-basis');
+    put(hero,'p',ratingSentence(card)+(card.grade&&alignment[card.macro_alignment]||''),'verdict-basis');
+    put(hero,'strong',card.grade?'为什么这么看':'还缺什么');
     const reasons=put(hero,'div',null,'reason-grid');
     card.reasons.forEach((reason,index)=>{const box=put(reasons,'div',null,'reason');put(box,'span','0'+(index+1),'reason-number');put(box,'p',reason);});
-    const falsifier=put(hero,'div',null,'falsifier');put(falsifier,'strong','重新评估条件');put(falsifier,'p',card.falsifier);
+    const falsifier=put(hero,'div',null,'falsifier');put(falsifier,'strong',card.grade?'什么情况会改变判断':'什么时候再看');put(falsifier,'p',card.falsifier);
     const sources=(research?.sources||[]).filter(row=>(card.research_evidence_ids||[]).includes(row.id));
     if(sources.length){const refs=details(hero,'本次引用的机构与论文');sources.forEach(row=>{const item=put(refs,'p');item.append(link(row.publisher+' · '+row.title,row.url));put(item,'small',row.published_period+' · '+row.horizon,'meta');});}
     if(options.foot?.length){const foot=put(hero,'div',null,'verdict-foot');options.foot.forEach(item=>foot.append(item instanceof Node?item:node('span',item)));}
     return hero;
   }
-  window.UI={node,put,link,when,day,number,pct,direction,deltaNode,label,labels,alignment,api,invalidate,table,button,error,grade,chip,rating,details,ledger,setLedger,pathBar};
+  window.UI={node,put,link,when,day,number,pct,direction,deltaNode,label,labels,alignment,ratingSentence,api,invalidate,table,button,error,grade,chip,rating,details,ledger,setLedger,pathBar};
 })();

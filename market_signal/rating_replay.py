@@ -10,6 +10,7 @@ from . import ratings
 from .market_context import NY, ROOT
 from .macro_assessment import MacroAssessment
 from .macro_commentary import Agent, chat_json, load_agent
+from .model_output import PLAIN_ZH
 from .research_db import connect_from_env, _serialize
 from .resource_store import ResourceUnavailable, committed_resource, read_resource
 from .sentiment import normalize_us_symbol
@@ -179,6 +180,7 @@ def _build(spec, progress):
         '两条依据分别简述宏观覆盖和价格动量/回撤，每条不超过70字；反证不超过50字。'
         '宏观缺失时macro_alignment=insufficient_data，macro_evidence_ids=[]。档位不是上涨概率。'
         '仅输出JSON {id,grade,reasons:[两条依据],falsifier,macro_alignment,macro_evidence_ids:[]}。')
+    instructions+='\n'+PLAIN_ZH
     for index, day in enumerate(days):
         notify('ai', 20 + int(70 * index / len(days)), f'历史重算 {index + 1}/{len(days)} · {day}')
         cutoff = ratings.calendar().session_close(day).to_pydatetime() + timedelta(minutes=15)

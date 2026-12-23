@@ -177,7 +177,7 @@ def card(report,revision,keyword='美股研判',*,makeup_for=None):
                 return label+' '+pct(value)
             note('农产品期货基金　'+' · '.join(item(sym,name) for sym,name in [
                 ('DBA.US','综合'),('CORN.US','玉米'),('SOYB.US','大豆'),('WEAT.US','小麦')]))
-            block('**农业传导**　'+text(v.transmission)+'\n复核条件　'+text(v.falsifier))
+            block('**天气和供需会影响谁**　'+text(v.transmission)+'\n什么情况会改变判断　'+text(v.falsifier))
             note('20 日研判　'+' · '.join(label+' '+v.directions[code] for code,label in [
                 ('MOO.US','MOO 相对 SPY'),('DBA.US','综合'),('CORN.US','玉米'),('SOYB.US','大豆'),('WEAT.US','小麦')]))
             labels={'outlook':'NOAA 展望','drought':'美国干旱监测','crop':'USDA 长势','wasde':'USDA 供需'}
@@ -191,7 +191,7 @@ def card(report,revision,keyword='美股研判',*,makeup_for=None):
         event=next((r for r in future if re.search('非农|核心 CPI|利率决定|零售销售 月环比|失业率|核心 PCE',r['name'])),future[0])
         stamp=datetime.fromisoformat(event['at']).astimezone(BJ)
         block(f"**日历**　{stamp:%m/%d %H:%M} 北京　{text(event['name'])}")
-    if s.gaps:note('缺口　'+' · '.join(text(g) for g in s.gaps)[:150])
+    if s.gaps:note('还缺哪些资料　'+' · '.join(text(g) for g in s.gaps)[:150])
     note(f'资料截至 {s.cutoff.astimezone(BJ):%m/%d %H:%M} 北京 · 长桥行情与资讯 / 宏观存档 · {text(report.model)} · #{revision}')
     note('方向为模型判断，不代表收益保证。仅供研究。')
     payload=dict(msg_type='interactive',card={'config':{'wide_screen_mode':True},

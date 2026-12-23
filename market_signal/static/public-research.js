@@ -166,7 +166,7 @@
     if(r.actual){
       const unit=['%','百分比'].includes(r.actual.unit)?' 个百分点':r.actual.unit||'';
       const diff=v=>v==null?'—':exact(v)+unit;
-      put(card,'p','实际减冻结预期 '+diff(r.frozen_difference)+' · 实际减最后同源预期 '+diff(r.last_difference));
+      put(card,'p','公布值减去事先记录的预期 '+diff(r.frozen_difference)+' · 公布值减去同一来源的最后预期 '+diff(r.last_difference));
     }
     const reaction=r.reaction;
     put(card,'h4','发布后 15 与 60 分钟市场反应');

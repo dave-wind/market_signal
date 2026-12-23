@@ -63,6 +63,19 @@ class ManualAnalysisTests(TestCase):
         self.assertIn('JSON Schema',handoff.requests[0]['prompt'])
         post.assert_not_called();chat.assert_not_called()
 
+    def test_plain_text_keeps_legacy_handoffs_reproducible_and_evidence_identical(self):
+        handoff,_=self.fixture()
+        arg=dict(previous=handoff.previous,agent=transport.Agent(model='codex-current'),export=True)
+        legacy=manual.Handoff.model_validate(handoff.model_dump(exclude={'plain_language'}))
+        self.assertEqual(ratings.infer(legacy.targets,legacy.evidence,plain_language=legacy.plain_language,**arg),
+                         handoff.requests)
+        fresh=ratings.infer(legacy.targets,legacy.evidence,plain_language=True,**arg)
+        self.assertEqual([r['packet'] for r in handoff.requests],[r['packet'] for r in fresh])
+        for old,new in zip(handoff.requests,fresh,strict=True):
+            self.assertIn('先用一句短话回答问题',new['prompt'])
+            self.assertIn('JSON Schema',new['prompt'])
+            self.assertNotEqual(new['id'],old['id'])
+
     def test_submit_validates_and_recovers_one_immutable_rating_and_history(self):
         handoff,submission=self.fixture();cache={};state=job(status='waiting_manual')
         def read(key,*args):

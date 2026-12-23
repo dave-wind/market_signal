@@ -41,6 +41,29 @@ def checkpoint(index=0,**changes):
 
 
 class ResearchValidationTests(TestCase):
+    def test_market_summary_limits_results_to_registered_closes_with_a_direction(self):
+        from types import SimpleNamespace
+        def market(i,**fields):
+            return checkpoint(i,symbol=ratings.MARKET,scope='market',**fields)
+        records=[market(0),market(1,grade=3,ai_direction=0),market(2,grade=2,ai_direction=-1),
+                 market(3,result_pct=0),market(4,result_pct=None,status='missing_data'),
+                 market(5,prospective=False),market(6,model_version='old'),checkpoint(7),market(8)]
+        report=SimpleNamespace(paper_closes={str(i):i+1 for i in range(8)},checkpoints=records,
+                               data_through=date(2026,4,1),plan=SimpleNamespace(model_version=ratings.VERSION))
+        text=''.join(validation.market_readout(report))
+        self.assertIn('共 5 次正式收盘判断',text)
+        self.assertIn('1 次中性',text)
+        self.assertIn('能核对的 2 次里有 1 次',text)
+        self.assertIn('照着之前 20 日的涨跌方向猜，看对 0 次',text)
+        report.data_through=date(2026,1,9)
+        records.append(market(0,horizon=1,status='diagnostic',due_date=date(2026,1,6)))
+        early=''.join(validation.market_readout(report))
+        self.assertIn('还没有一笔走完 20 个交易日',early)
+        self.assertIn('第 1 个交易日',early)
+        self.assertNotIn('能核对的',early)
+        report.paper_closes={}
+        self.assertIn('还没有可跟踪',''.join(validation.market_readout(report)))
+
     def test_published_trend_uses_frozen_relative_price_and_original_availability(self):
         saved,_=fixture()
         book=saved.edition

@@ -2,13 +2,13 @@
   'use strict';
   const {node,put,link,when,api,table,button,chip,ledger,pct,number,details}=UI;
   const url='/v1/research/';
-  const labels={strength:'把个股收益拆成市场、行业和公司三部分。',price_check:'在同一价格版本中比较原价与前复权，核对公司行动。',
+  const labels={strength:'股价涨跌有多少跟着大盘和行业走？还有多少来自公司自身？',price_check:'对照原价和前复权价，检查分红、拆股等因素对涨跌幅的影响。',
     agriculture_review:'只读取指定版本的天气、作物、供需和农业行情。可从板块情报选择农业观测版本。',
-    thesis_review:'让模型用原评级的具体证据解释已发生的价格反应，提出可核验的独立反证。迟于原参考收盘的答卷只作历史回看。',
+    thesis_review:'用当时的资料解释股价为什么这样走，看看哪些变化会推翻原判断。参考收盘后才完成的分析只供回看。',
     news_impact:'从冻结新闻、市场和行业证据独立研判，不向模型提供原答案。',
     market_evidence:'选择标的获取一份新快照，或填写已有数据版本直接复用。导入与自动采集分别归档。仅研究，不访问券商账户。',
     transmission:'按原评级当时的证据，核对经济发布、公司事件、盈利预期与同行强弱。',
-    change_review:'固定同一标的、入场日与到期日，比较两份原始研判。',portfolio_review:'用收盘版当时的已核验行情估算风险贡献。仅分析模拟目标。',
+    change_review:'比较同一个标的、同一段时间的两份判断，看看分歧在哪。',portfolio_review:'用收盘时核对过的价格，看看哪些标的给模拟组合带来的风险最大。',
     market_risk:'比较波动和回撤，核对跨市场交易日。',sector_selection:'11 个行业保留 6 个原方向，另外 5 个中性。与同覆盖的价格基准配对。'};
   const pp=x=>pct(x,' 个百分点');
   function field(parent,title,choices,value,type='text'){
@@ -89,7 +89,7 @@
       if(f.limitations.length)put(host,'p',f.limitations.join(' · '),'hint');
     }else if(op==='thesis_review'){
       put(host,'p',f.symbol+' · '+f.original.grade+' 档 · '+f.entry+' 至 '+f.due);
-      put(host,'p','原反证　'+f.original.falsifier);
+      put(host,'p','当时说什么情况会改变判断　'+f.original.falsifier);
       put(host,'p',f.basis,'hint');
       host.append(table(['冻结编号','可用时点','事实'],Object.entries(f.evidence).map(([k,r])=>[
         k.length>24?k.slice(0,12)+'…':k,when(r.observed_at||r.available_at),r.title||r.detail||r.value])));
@@ -336,7 +336,7 @@
   }
   async function view(ctx){
     ctx.setTitle('联合研判','研判 / 固定研究功能');
-    document.getElementById('page-description').textContent='程序计算并冻结证据，模型解释分歧和反证。研究结果独立保存，不替换正式收盘评级。';
+    document.getElementById('page-description').textContent='先核对数据，再看模型怎么解释、还有哪些可能。这里的分析单独保存，不会改动正式收盘评级。';
     const id=ctx.route.query.get('job');
     const load=path=>api('/v1/'+path,{signal:ctx.signal,force:true});
     try{
@@ -354,10 +354,10 @@
         if(job.status==='succeeded'){
           const r=await load('analysis-jobs/'+id+'/result'),j=r.judgment;
           put(panel,'p',r.engine+' · '+when(r.completed_at),'muted');
-          for(const [title,body] of [['模型判断',j.interpretation],['竞争解释',j.alternative],['观察与反证',j.falsifier]]){
+          for(const [title,body] of [['怎么看',j.interpretation],['还有一种可能',j.alternative],['什么情况会改变判断',j.falsifier]]){
             put(panel,'h3',title);put(panel,'p',body);
           }
-          if(j.choices)panel.append(table(['行业','保留方向','依据','反证'],j.choices.map(x=>[x.symbol,x.keep?'保留':'中性',x.reason,x.falsifier])));
+          if(j.choices)panel.append(table(['行业','原判断','理由','什么会改变判断'],j.choices.map(x=>[x.symbol,x.keep?'保留':'中性',x.reason,x.falsifier])));
           if(j.fact_ids){
             put(panel,'p','已反映部分　'+j.already_reflected);
             put(panel,'p',j.condition?conditionText(j.condition):'定性反证　'+j.qualitative_reason);

@@ -20,7 +20,7 @@
     if(!analysis.explanation&&!analysis.watch)return;
     const detail=UI.details(host,'解读与应对');detail.open=open;
     if(analysis.explanation)put(detail,'p',analysis.explanation);
-    if(analysis.watch)put(detail,'p','后续观察　'+analysis.watch);
+    if(analysis.watch)put(detail,'p','接下来看　'+analysis.watch);
     if(analysis.basis_note)put(detail,'p',analysis.basis_note,'hint');
     const linkage=analysis.linkage;
     if(linkage){
@@ -31,7 +31,7 @@
         for(const v of linkage.source_records||[]){const a=put(refs,'a','事实 '+v.fact_id+' · '+v.period,'text-link');a.href='/v1/research/facts/by-id?ids='+v.fact_id;}
       }
       if(linkage.status==='expired')put(detail,'p','接管已过期 · 该次任务未发布评级。','meta');
-      if(linkage.source_disagreement)put(detail,'p','来源数值或单位存在分歧，等待同口径核对。','job-warning');
+      if(linkage.source_disagreement)put(detail,'p','不同来源给出的数字或单位不一致，核对前先不下结论。','job-warning');
       const lag=linkage.delays_seconds||{},seconds=n=>n==null?'—':Math.round(n)+' 秒';
       put(detail,'p','跨来源首次取得 '+seconds(lag.release_to_observation)+' · 首次取得至请求 '+seconds(lag.observation_to_request)+
         ' · 派发至接管 '+seconds(lag.dispatch_to_claim)+' · 接管至入库 '+seconds(lag.claim_to_commit),'meta');
@@ -115,8 +115,8 @@
       function coverage(issues){gaps.hidden=!issues.length;gaps.replaceChildren(gapTitle);issues.forEach(issue=>put(gaps,'p',issue));}
       coverage(data.issues);
       if(data.analysis_method){
-        const method=UI.details(ctx.root,'公布解读的口径');
-        put(method,'p','按同口径读数给出增长、通胀与贴现率的条件方向，后续观察用于检验。市场反应引用已存事件窗口。','hint');
+        const method=UI.details(ctx.root,'这些数据怎么看');
+        put(method,'p','先看实际公布值和预期相差多少，再看股市和债市的反应。经济走强有利于企业盈利，也可能让降息来得更晚。','hint');
         for(const source of data.analysis_method.references)method.append(UI.link(source.title,source.url,'method-source'));
       }
       let timer,busy=false,lastAsOf=data.as_of;

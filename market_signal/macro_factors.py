@@ -219,15 +219,15 @@ def compile_factors(assessment, versions, calendar, policy_history, now, live=No
     score = round(sum(row['score']*row['weight'] for row in covered.values())/sum(row['weight'] for row in covered.values()), 4) if sufficient else None
     growth, inflation = dimensions['growth']['score'], dimensions['inflation']['score']
     if score is None:
-        outlook = '覆盖不足：保留条件研判，暂不合成宏观倾向'
+        outlook = '关键数据还不够，暂时看不清未来 20 个交易日的整体经济环境。'
     elif growth < -.15 and inflation < -.15:
-        outlook = '增长走弱与成本压力并存：未来20日防御倾向，等待通胀或政策缓和'
+        outlook = '增长在放慢，成本压力却还在。未来 20 个交易日偏谨慎，先看通胀能否降温、政策能否放松。'
     elif score > .15 and growth > 0:
-        outlook = '增长与金融条件总体支持：未来20日条件偏积极，需下一次发布确认'
+        outlook = '未来 20 个交易日的环境偏有利。增长数据提供了支持，还要看下一批数据能否延续这个趋势。'
     elif score < -.15:
-        outlook = '宏观约束偏强：未来20日谨慎，价格修复仍需政策和成本信号验证'
+        outlook = '未来 20 个交易日偏谨慎。即使股价反弹，也要看政策和成本压力有没有减轻。'
     else:
-        outlook = '多因子分歧：未来20日中性，按下一次发布和政策重定价切换判断'
+        outlook = '几组数据指向不同，未来 20 个交易日先看中性。下一次经济数据公布后，再看市场对利率的预期有没有变。'
     upcoming = []
     for row in sorted(audit, key=lambda r: stamp(r['release_at'])):
         if row['status'] != 'released' and stamp(row['release_at']) >= now-timedelta(days=1):
@@ -242,12 +242,12 @@ def compile_factors(assessment, versions, calendar, policy_history, now, live=No
                         'interpretation': '计划时刻不证明声明或记者会内容已公布'})
     upcoming.sort(key=lambda r: stamp(r['release_at']))
     scenarios = [
-        {'name': '基准', 'condition': '已保存的增长、通胀和政策信号未出现新的反向发布', 'judgment': outlook,
-         'falsifier': '下一次核心通胀高于公布前冻结预期，或订单跌破50且政策预期目标中点上移10bp以上'},
-        {'name': '改善', 'condition': '核心通胀低于公布前冻结预期，订单维持扩张，政策预期与收益率压力同步缓和',
-         'judgment': '增长敏感及长久期资产的环境改善；行业强弱仍须核验盈利与相对表现', 'falsifier': '利率重新上升且股指走弱、VIX上升'},
+        {'name': '基准', 'condition': '新公布的增长、通胀和政策信息没有改变原来的方向', 'judgment': outlook,
+         'falsifier': '下次核心通胀高于事先记录的预期，或订单指数跌破 50 且市场预期的政策利率中点上升至少 10 个基点'},
+        {'name': '改善', 'condition': '核心通胀低于事先记录的预期，订单仍在增长，市场预期的政策利率和债券收益率带来的压力都减轻',
+         'judgment': '依赖经济增长或主要靠未来盈利支撑估值的公司可能受益。哪个行业更强，还要看盈利和相对表现。', 'falsifier': '利率重新上升且股指走弱、VIX上升'},
         {'name': '恶化', 'condition': '通胀上行或订单收缩，同时政策预期和贴现率压力增加',
-         'judgment': '下调风险环境判断；短线反弹不能单独推翻宏观约束', 'falsifier': '后续公布和政策重定价共同反转，并获跨资产确认'}]
+         'judgment': '市场风险可能上升。仅凭几天反弹，还不能断定经济压力已经缓解。', 'falsifier': '后续经济数据和市场对政策的预期都转向，其他市场也出现相同信号'}]
     retained_audit = [r for r in audit if r['status'] == 'released'][:24]
     if any(r['forecast_status'] != 'captured_before_release' for r in retained_audit):
         gaps.append('部分发布没有公布前本机预期版本；其来源预期差不纳入可验证的前瞻惊喜')

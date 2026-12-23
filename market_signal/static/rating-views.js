@@ -93,9 +93,11 @@
       :[['未来 20 个美股交易日','info'],['评价相对 SPY 的表现']];
   }
   function cardDetail(card){
-    const box=node('div'),grid=put(box,'div',null,'reason-grid');
+    const box=node('div');
+    put(box,'strong',UI.ratingSentence(card));
+    const grid=put(box,'div',null,'reason-grid');
     card.reasons.forEach((reason,index)=>{const item=put(grid,'div',null,'reason');put(item,'span','0'+(index+1),'reason-number');put(item,'p',reason);});
-    const falsifier=put(box,'div',null,'falsifier');put(falsifier,'strong','重新评估条件');put(falsifier,'p',card.falsifier);
+    const falsifier=put(box,'div',null,'falsifier');put(falsifier,'strong',card.grade?'什么情况会改变判断':'什么时候再看');put(falsifier,'p',card.falsifier);
     return [box];
   }
   // Rows keep the comparison columns; the trailing cell toggles the frozen reasons and falsifier in place.

@@ -30,6 +30,8 @@ class Handoff(BaseModel):
     previous: dict
     requests: list[dict]
     shared_evidence: dict = Field(default_factory=dict)
+    # Older handoffs must reconstruct the exact original prompt and request IDs.
+    plain_language: bool = False
 
 
 def pack_requests(requests):
@@ -176,9 +178,11 @@ def prepare(job,progress=None):
         created=datetime.now(timezone.utc)
         if job.slot!='query' and (created.astimezone(ratings.NY).date()!=job.request_day or ratings.scheduled_slot(created)!=job.slot):
             raise ValueError('采集期间正式窗口已结束。')
-        shared,requests=pack_requests(ratings.infer(targets,evidence,job.slot,previous=previous,agent=load_agent(),export=True))
+        shared,requests=pack_requests(ratings.infer(targets,evidence,job.slot,previous=previous,
+            agent=load_agent(),export=True,plain_language=True))
         return Handoff(id=job.id,created_at=created,expires_at=created+timedelta(minutes=15),model_version=job.model_version,
-            targets=targets,evidence=evidence,previous=previous,shared_evidence=shared,requests=requests).model_dump(mode='json')
+            targets=targets,evidence=evidence,previous=previous,shared_evidence=shared,requests=requests,
+            plain_language=True).model_dump(mode='json')
     read_resource(PREFIX+job.id,build,Handoff,None)
     return committed_resource(PREFIX+job.id,Handoff)
 
@@ -263,7 +267,8 @@ def submit(job_id,submission):
             from .macro_commentary import load_agent
             now=datetime.now(timezone.utc)
             check_window(job,handoff,now)
-            expected=ratings.infer(handoff.targets,handoff.evidence,job.slot,previous=handoff.previous,agent=load_agent(),export=True)
+            expected=ratings.infer(handoff.targets,handoff.evidence,job.slot,previous=handoff.previous,
+                agent=load_agent(),export=True,plain_language=handoff.plain_language)
             if expected!=handoff.requests:raise ValueError('接管契约已更新，请重新准备资料。')
             by_packet={json.dumps(r['packet'],ensure_ascii=False,sort_keys=True):supplied[r['id']] for r in handoff.requests}
             def response(agent,instructions,packet,max_tokens,**kwargs):
@@ -271,7 +276,7 @@ def submit(job_id,submission):
                 if canonical not in by_packet:raise ValueError('返回结果与冻结输入不对应。')
                 return 'codex-current',json.dumps(by_packet[canonical],ensure_ascii=False)
             book=ratings.infer(handoff.targets,handoff.evidence,job.slot,previous=handoff.previous,
-                agent=load_agent(),request=response)
+                agent=load_agent(),request=response,plain_language=handoff.plain_language)
             check_window(job,handoff,datetime.now(timezone.utc))
             book['evidence']['analysis']={'mode':'codex','handoff_id':job_id,'prepared_at':handoff.created_at.isoformat(),
                 'response_sha256':signature,'method':'current-conversation-manual'}

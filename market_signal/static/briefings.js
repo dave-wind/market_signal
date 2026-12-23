@@ -127,12 +127,12 @@
         bar.append(send);draw(main,p.payload,ctx);
         const note=put(main,'p',delivery(p.receipt)+'　·　时间为北京时区','hint');
         note.setAttribute('role','status');
-        const ref=details(main,'消息来源和冻结版本 · #'+saved.revision);
+        const ref=details(main,'这份简报用了哪些消息 · #'+saved.revision);
         const cited=new Set(r.analysis.views.flatMap(x=>x.news_ids));
         ref.append(table(['时间','来源','标题'],r.snapshot.reports.filter(x=>cited.has(x.id)).map(x=>[bj(x.published_at),x.source,x.title])));
         put(ref,'p','本次输入版本 '+r.input_revision+' · '+r.model+' · '+r.prompt_version,'hint');
         if(r.snapshot.reports.length){
-          const review=button('交给联合研判独立复核',async()=>{
+          const review=button('用原始资料再分析一次',async()=>{
             const job=await ResearchJobs.submit('/v1/research/runs',review,null,'消息复核',{operation:'news_impact',brief_revision:saved.revision});
             if(job&&ctx.alive())ctx.navigate('/history?mode=research&job='+job.id);
           });ref.append(review);
@@ -180,7 +180,7 @@
       }else put(scan,'p','等待首轮采集','hint');
       const topics=put(ctx.root,'section',null,'panel');
       put(topics,'h2','主题跟踪');
-      put(topics,'p','按已保存的模型简报统计利好与利空次数，分歧、中性和待核实另计。相同快照合并，不代表上涨概率。','hint');
+      put(topics,'p','这里统计简报提到利好和利空的次数。用同一批资料写的简报只算一次，次数不能用来推算上涨概率。','hint');
       try{
         const status=await load('/v1/research/sector-news');
         if(!ctx.alive())return;

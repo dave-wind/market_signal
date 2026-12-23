@@ -85,7 +85,7 @@
 
 | 资料 | 如何迁移 |
 |---|---|
-| 源码和界面 | `market_signal/` 含静态文件。`scripts/` 含 SQL 和恢复脚本。`tests/` 含前端和后端测试。保留 `docs/`、`README.md`、`AGENTS.md`、`plan.md`、依赖文件及根目录的 `dbcheck.py`、`export_mac.py`。 |
+| 源码和界面 | `market_signal/` 含静态文件。`scripts/` 含 SQL 和恢复脚本。`tests/` 含前端和后端测试。保留 `docs/`、`README.md`、`AGENTS.md`、依赖文件及根目录的 `dbcheck.py`、`export_mac.py`。 |
 | 研究数据 | **完整复制 `data/`**，包含原快照、回测、按日研究、历史导入及磁盘归档。只拿数据库无法恢复 ZIP。 |
 | 配置 | 通用 JSON 跟随 Git。你单独携带 `config/agent.json` 和 `config/futu.json` 或等效密钥。`database.json` 由 Mac 恢复脚本生成，`analysis.json` 绑定新机。Windows DPAPI 文件留在原机。 |
 | 必须在 Mac 重建 | Python venv、MySQL 服务用户、长桥终端授权、Codex 登录与会话绑定、飞书凭据、登录自启与日志目录。 |

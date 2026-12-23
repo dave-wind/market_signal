@@ -453,7 +453,7 @@ test('agriculture dashboard separates crop proxies, missing sources and empty fu
     if(url==='/v1/research/sector-news')return {headlines:{},history:Object.fromEntries([1,7,30].map(k=>[k,{topics:{},editions:0}]))};
   });
   await settle();
-  for(const x of [/农业与极端气候/,/行情覆盖 4\/5/,/不参与判断/,/生长季结束/,/尚无合格答卷/])assert.match(app.view(),x);
+  for(const x of [/农业与极端气候/,/行情覆盖 4\/5/,/不参与判断/,/生长季结束/,/暂时没有可以验证的收盘判断/])assert.match(app.view(),x);
   assert.ok(app.calls.every(x=>x.method==='GET'));
 });
 
@@ -577,7 +577,7 @@ function releaseCalendar(actual=null){
 test('published calendar rows expose conditional impact, missing forecast provenance and actual reaction windows',async()=>{
   const app=harness('/calendar?start=2026-11-30',url=>url.startsWith('/v1/calendar?')?releaseCalendar('57.4'):undefined);
   await settle();
-  for(const text of ['增长利好，利率扰动','较来源预期 +2.3','后续观察','公布前预期缺档','SPY 发布后 15 分钟 · 0%','60 分钟 · 窗口待核验'])assert.ok(app.view().includes(text),text);
+  for(const text of ['增长利好，利率扰动','较来源预期 +2.3','接下来看','公布前预期缺档','SPY 发布后 15 分钟 · 0%','60 分钟 · 窗口待核验'])assert.ok(app.view().includes(text),text);
   assert.ok(app.controls().some(n=>n.tagName==='A'&&n.href.includes('revision=77')&&n.href.includes('mode=events')));
   assert.equal(app.calls.every(c=>c.method==='GET'),true);
 });
@@ -641,7 +641,7 @@ test('macro comparison shows two vintages and labels bundled minute reactions an
   await settle();
   const panel=app.controls().find(n=>n.tagName==='DETAILS'&&n.children[0]?.textContent==='公开宏观数据与机构配置');
   panel.open=true;await panel.events.toggle();
-  for(const value of ['公布前最后同源预期','实际减冻结预期 0.1','实际减最后同源预期 -0.2','同时公布 2 项','同刻发布的另一项资料','窗口暂缺'])assert.ok(app.view().includes(value));
+  for(const value of ['公布前最后同源预期','公布值减去事先记录的预期 0.1','公布值减去同一来源的最后预期 -0.2','同时公布 2 项','同刻发布的另一项资料','窗口暂缺'])assert.ok(app.view().includes(value));
   assert.equal(app.calls.every(c=>c.method==='GET'),true);
 });
 
@@ -740,7 +740,7 @@ test('navigation and symbol search read saved ratings without generating AI requ
   app.click('/stocks/NVDA.US');await settle();
   assert.equal(app.context.location.pathname,'/stocks/NVDA.US');
   assert.equal(app.ids['main-nav'].children[0].getAttribute('aria-current'),'page');
-  assert.match(app.view(),/重新评估条件/);
+  assert.match(app.view(),/什么情况会改变判断/);
   app.context.history.back();await settle();
   assert.equal(app.context.location.pathname,'/market');
   app.context.history.forward();await settle();
@@ -838,7 +838,7 @@ test('fixed rating links retain their version and unavailable versions remain ex
   assert.throws(()=>R.resolve('/stocks/NVDA.US?revision=bad'),/版本无效/);
   const app=harness('/stocks/NVDA.US?revision=999',url=>url==='/v1/ratings/NVDA.US?revision=999'?{status:404,detail:'指定记录不存在'}:undefined);
   await settle();
-  assert.match(app.view(),/指定记录不存在/);assert.doesNotMatch(app.view(),/重新评估条件/);
+  assert.match(app.view(),/指定记录不存在/);assert.doesNotMatch(app.view(),/什么情况会改变判断/);
   assert.equal(app.calls.some(c=>c.url==='/v1/ratings/NVDA.US'),false);
   assert.equal(app.calls.every(c=>c.method==='GET'),true);
 });
@@ -1151,6 +1151,7 @@ test('model validation is a read-only view and updates through an isolated durab
   const validationJob=()=>({...job(state),symbol:'US_MARKET',scope:'market',task:{kind:'validation',through:'2026-12-02'}});
   const report={plan:{model_version:'us-ratings/2.2',schema_version:'validation-protocol/1.0',activated_at:'2026-12-03T16:00:00Z'},
     data_through:'2026-12-02',frozen_editions:18,covered_symbols:15,prices_complete:false,
+    market_direction:['还没有一笔走完 20 个交易日。'],
     checkpoints:Array.from({length:18},()=>({model_version:'us-ratings/2.2',horizon:20,prospective:true})),summaries:[{
       model_version:'us-ratings/2.2',cohort:'prospective',scope:'stock',horizon:20,targets:16,observed:0,entry_dates:0,
       ai_directional_accuracy:null,price_baseline_accuracy:null,difference_ci95:null,evidence_status:'insufficient_samples'},
@@ -1165,8 +1166,9 @@ test('model validation is a read-only view and updates through an isolated durab
     }
   });await settle();
   assert.equal(new URLSearchParams(app.context.location.search).get('mode'),'validation');
-  assert.match(app.view(),/尚未确立/);assert.match(app.view(),/样本不足/);
-  assert.match(app.view(),/前瞻主样本0 \/ 16/);assert.match(app.view(),/一日诊断3 \/ 16/);
+  assert.match(app.view(),/大盘方向看对了吗/);assert.match(app.view(),/还没有一笔走完 20 个交易日/);
+  assert.match(app.view(),/还不能确定/);assert.match(app.view(),/样本不足/);
+  assert.match(app.view(),/已核对 20 日结果0 \/ 16/);assert.match(app.view(),/已核对次日表现3 \/ 16/);
   assert.match(app.view(),/每 15 分钟补取/);assert.doesNotMatch(app.view(),/0 \/ 18/);
   assert.equal(app.calls.some(call=>call.method!=='GET'),false);
   const run=app.controls().find(item=>item.tagName==='BUTTON'&&item.textContent==='更新验证');run.onclick();await settle();
@@ -1375,7 +1377,7 @@ test('overnight observations show their trade date and paginated coverage separa
   assert.match(app.view(),/交易日 \/ 时段/);assert.match(app.view(),/2026-12-07 \/ 夜盘/);
   assert.match(app.view(),/2026-12-06 \/ 事件窗口/);assert.match(app.view(),/2 页；缺口逐窗核验/);
   assert.match(app.view(),/夜盘 · 新交易所夜盘/);assert.match(app.view(),/旧夜盘与新交易所夜盘分开汇总和匹配对照/);
-  assert.match(app.view(),/宏观状态按日和重要发布更新/);assert.equal(app.calls.some(call=>call.method!=='GET'),false);
+  assert.match(app.view(),/每天和重要数据发布后更新经济判断/);assert.equal(app.calls.some(call=>call.method!=='GET'),false);
 });
 
 test('prelaunch coverage explicitly waits for real observations and never submits a task on read',async()=>{
@@ -1469,4 +1471,14 @@ test('automatic backfill shows persistence and next attempt in Beijing time with
   assert.match(app.view(),/下次尝试 .*16:07:03 北京/);
   assert.equal(app.controls().some(x=>x.textContent==='补录收盘'),false);
   assert.equal(app.calls.some(x=>x.method==='POST'),false);
+});
+
+test('reader summaries distinguish SPY direction from relative grades, neutral and missing data',async()=>{
+  const app=harness('/market');await settle();
+  const sentence=app.context.UI.ratingSentence;
+  assert.match(sentence({scope:'market',grade:4}),/偏向看涨 SPY/);
+  assert.match(sentence({scope:'sector',grade:4}),/可能跑赢 SPY/);
+  assert.match(sentence({scope:'stock',grade:2}),/可能跑输 SPY/);
+  assert.doesNotMatch(sentence({scope:'market',grade:3}),/看涨|看跌/);
+  assert.match(sentence({scope:'stock',grade:null}),/资料还不够/);
 });

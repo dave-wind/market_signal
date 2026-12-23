@@ -146,7 +146,9 @@ main{padding-block:22px 30px;min-height:82vh}
 .grade-rail span[data-tone="1"],.grade-rail span[data-tone="2"]{color:#a57569}
 .grade-rail span[data-tone="4"],.grade-rail span[data-tone="5"]{color:#5d8f79}
 .grade-rail .selected{background:var(--tone-soft);border-color:var(--tone);color:var(--tone);font-weight:600}
-.verdict-basis{font-size:12px;color:var(--muted);margin:0 0 4px}
+.verdict-basis{font-size:15px;line-height:1.65;margin:0 0 16px}
+.verdict>strong{font-size:14px}
+.cmp-detail strong+.reason-grid{margin-top:12px}
 .reason-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px 26px;margin:18px 0}
 .reason{display:flex;gap:11px;align-items:flex-start;min-width:0}
 .reason p{font-size:13px;margin:0;line-height:1.85}

@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, Field, ConfigDict, model_validator
 from . import ratings, research_v4, sectors, sector_news as news, macro_factors, macro_assessment, research_metrics
 from .market_context import NY, load_settings
 from .macro_commentary import deepseek_json,deepseek_agent
-from .model_output import validated_json
+from .model_output import PLAIN_ZH, validated_json
 from .evidence_contract import Contract
 from .research_db import _serialize
 from .research_models import EconomicCalendar
@@ -19,7 +19,7 @@ from . import briefing_ratings
 
 OUTPUT=news.VERSION+':report:'
 INPUT=news.VERSION+':input:'
-PROMPT_VERSION='market-digest/1.2'
+PROMPT_VERSION='market-digest/1.3'
 
 
 class Snapshot(Contract):
@@ -329,6 +329,7 @@ def publish(task,progress):
         packet['reports']=[{k:r[k] for k in ('id','title','source','published_at','topics')} for r in snapshot.reports]
         progress('ai',55,'DeepSeek 分析板块影响、市场分歧与观察条件')
         instructions=INSTRUCTIONS+(AGRI_INSTRUCTIONS if 'agriculture' in snapshot.topics else '')
+        instructions+='\n'+PLAIN_ZH+'概括今天最重要的变化。板块里说明哪些公司会受影响、原因是什么。农业要分清天气预报和已经发生的损失。'
         engine,answer=validated_json(deepseek_json,agent,instructions,_serialize(packet),
                                       contract(snapshot),3900 if 'agriculture' in snapshot.topics else 3300,'美股综合简报')
         live()

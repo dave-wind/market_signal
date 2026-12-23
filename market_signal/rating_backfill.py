@@ -313,6 +313,7 @@ def original(spec):
         previous=h.previous,
         agent=ratings.Agent(model='codex-current'),
         export=True,
+        plain_language=h.plain_language,
     )
     if not requests or requests != expected or ratings.MARKET not in h.targets:
         raise ValueError('原始批次与冻结契约不一致。')

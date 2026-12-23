@@ -197,6 +197,31 @@ class FeishuTests(TestCase):
 
 
 class ResearchAnswers(TestCase):
+    def test_market_direction_uses_close_validation_without_confusing_a_relative_return(self):
+        from market_signal import research_validation as validation
+        saved = NS(plan=NS(model_version='test'))
+        with (
+            patch.object(validation, 'latest', return_value={}),
+            patch.object(validation.ValidationBoard,'model_validate', return_value=saved),
+            patch.object(validation,'market_readout', return_value=['第一笔还没到期']) as review,
+            patch.object(research.ratings,'saved_rating') as get_book,
+        ):
+            for question in ('大盘方向看对了吗？','大盘研判准不准','SPY 的判断准吗'):
+                self.assertIn('第一笔还没到期',str(research.answer(question)))
+            self.assertEqual(review.call_count,3)
+            get_book.assert_not_called()
+            self.assertFalse(research.market_check_requested('NVDA 跑赢 SPY 的胜率'))
+
+    def test_paper_excess_is_in_percentage_points_on_starting_capital(self):
+        from market_signal import paper_ledger
+        row=NS(day='2026-12-21',nav_usd=101000,benchmark_usd=104000,total_cost_usd=10,max_drawdown_pct=-2)
+        data=dict(latest=row,day_revision=12,policy={'initial_usd':100000})
+        with patch.object(paper_ledger,'status',return_value=data):
+            result=str(research._special('模拟组合'))
+            self.assertIn('扣费后累计收益 +1.00%，跑输同期 SPY 3.00 个百分点',result)
+            row.nav_usd=row.benchmark_usd
+            self.assertIn('基本持平',str(research._special('模拟组合')))
+
     def test_multiple_companies_share_one_cutoff_and_missing_data_stays_missing(self):
         book = NS(
             cards=[

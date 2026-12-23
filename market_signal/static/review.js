@@ -13,7 +13,7 @@
       ctx.root.replaceChildren();
       const stats=put(ctx.root,'div',null,'metric-grid panel');
       [['已到期核验',score.evaluated],['等待 20 日',score.pending],['缺少价格',score.missing],['日线截止',report.data_through]].forEach(([name,value])=>{const cell=put(stats,'div');put(cell,'small',name);put(cell,'strong',String(value));});
-      const panel=put(ctx.root,'section',null,'panel');put(panel,'h2','存档判断与后续表现');
+      const panel=put(ctx.root,'section',null,'panel');put(panel,'h2','当时怎么看，后来怎么走');
       const row=put(panel,'div',null,'view-toolbar'),control=put(row,'label','评级版次'),select=put(control,'select');
       const editions=[...report.editions].sort((a,b)=>new Date(b.published_at)-new Date(a.published_at));
       editions.forEach(edition=>select.append(new Option(when(edition.published_at)+' · '+slots[edition.slot]+' · '+edition.model_version,String(edition.revision_id))));
@@ -23,7 +23,7 @@
       if(chosen){
         select.value=String(chosen.revision_id);
         select.onchange=()=>ctx.navigate(ResearchRouting.withQuery(ctx.route,{edition:select.value}),{scroll:false});
-        put(panel,'p',report.entry_basis+'。市场按绝对收益核对，板块与个股按相对 SPY 的百分点差核对。','muted');
+        put(panel,'p',report.entry_basis+'。看大盘时，比对 SPY 实际涨跌。看板块和个股时，计算它们跑赢或跑输 SPY 多少个百分点。','muted');
         if(chosen.same_key_revisions>1)put(panel,'p','同日同版有多次存档，验证固定使用首次保存的评级。','hint');
         panel.append(table(['标的','当时评级','基准日','交易日数','价格收益','评价收益','状态'],chosen.cards.map(card=>{
           const last=card.path.at(-1),shown=last&&last.elapsed_sessions>0;
@@ -37,7 +37,7 @@
       if(score.groups.length)grouped.append(table(['范围','评级','到期样本','平均评价收益'],score.groups.map(group=>[
         {market:'市场',sector:'板块',stock:'个股'}[group.scope],label(group),group.n,pct(group.mean_pct,group.scope==='market'?'%':' 个百分点')])));
       else put(grouped,'p','暂未积累到完整的 20 个交易日到期样本。','muted');
-      put(ctx.root,'p','阶段表现会继续变化，评级分档的预测效果以到期样本检验。','hint');
+      put(ctx.root,'p','短期涨跌还会变化。等满 20 个交易日，再看不同评级最终表现如何。','hint');
     }catch(error){if(ctx.alive()&&error.name!=='AbortError')UI.error(ctx.root,error.message,ctx.reload);}
   };
 })();

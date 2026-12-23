@@ -559,7 +559,7 @@ def research_dimensions(evidence):
     return result
 
 
-def infer(targets,evidence,slot='query',*,previous=None,progress=None,agent=None,archive=False,request=None,export=False):
+def infer(targets,evidence,slot='query',*,previous=None,progress=None,agent=None,archive=False,request=None,export=False,plain_language=False):
     """One inference path for production ratings and paired model experiments."""
     from copy import deepcopy
     evidence=deepcopy(evidence)
@@ -617,6 +617,10 @@ def infer(targets,evidence,slot='query',*,previous=None,progress=None,agent=None
             "仅输出 JSON {cards:[{id,grade,macro_alignment:宏观与价格证据 supports/conflicts/mixed/insufficient_data,"
             "macro_evidence_ids:[实际使用的合法宏观及mf.编号],event_evidence_ids:[实际使用的 structured_events.key],research_evidence_ids:[实际引用的research.编号],reasons:[两条简短具体依据],falsifier:一条可观察的反证}]}。"
             "勿预测上涨概率或提出仓位，不遗漏、不添加标的。")
+    if plain_language:
+        from .model_output import PLAIN_ZH
+        prompt += ('\n'+PLAIN_ZH+'理由写清数据变化和影响。大盘说 SPY 方向，其他标的说能否跑赢 SPY，'
+                   '相对看好不代表一定上涨。中性时说明暂时看不清方向的原因。')
     cards=[]
     requests=[]
     packet_hashes=[]
@@ -694,6 +698,8 @@ def infer(targets,evidence,slot='query',*,previous=None,progress=None,agent=None
     evidence['inference']={'prompt_sha256':sha256(prompt.encode()).hexdigest(),'packet_sha256':packet_hashes,
         'contract_prompt_sha256':contract_prompt_hashes,
         'model':agent.model,'temperature':0,'max_tokens_per_batch':3200}
+    if plain_language:
+        evidence['inference']['writing_style']='plain-zh/1'
     return Edition(model_version=VERSION,model=model,slot=slot,published_at=datetime.now(timezone.utc),
                    source_session=evidence['source_session'],horizon=20,cards=rated,evidence=evidence).model_dump(mode="json")
 
@@ -703,7 +709,7 @@ def _build(snapshot,slot,symbol,*,progress=None,review=None):
     if slot!='query' and scheduled_slot(started)!=slot:
         raise ResourceUnavailable('正式版次的生成窗口已结束，未提交评级。')
     targets,evidence,previous=prepare_evidence(snapshot,symbol,progress=progress,review=review,slot=slot)
-    book=infer(targets,evidence,slot,previous=previous,progress=progress,archive=True)
+    book=infer(targets,evidence,slot,previous=previous,progress=progress,archive=True,plain_language=True)
     finished=datetime.now(timezone.utc)
     if slot!='query' and (finished.astimezone(NY).date()!=started.astimezone(NY).date() or scheduled_slot(finished)!=slot):
         raise ResourceUnavailable('计算结束时正式版次窗口已过，未提交评级；原输入与尝试保留。')

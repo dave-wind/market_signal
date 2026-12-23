@@ -41,14 +41,14 @@ def channel(event):
 
 def interpret(event, now, versions=()):
     result = dict(version=VERSION,tone="unknown",label="等待公布",comparison=None,
-                  explanation="",watch="待实际值公布后核对预期差与市场反应。",basis_note="",reaction=None)
+                  explanation="",watch="等数据公布，再看它和预期差多少、市场怎么反应。",basis_note="",reaction=None)
     at = datetime.fromisoformat(event["timestamp"])
     if at > now:
         return result
     actual = number(event.get("actual"))
     if actual is None or "actual" in event.get("ambiguous_values",[]):
         result.update(label="读数需核对" if event.get("actual") is not None else "等待实际值",
-                      watch="继续核对实际值及同口径单位，数据到齐后自动更新。")
+                      watch="还要核对公布值和单位，确认后会自动更新。")
         return result
     code = str(event.get("series_id") or "").removeprefix("ind:")
     same = [v for v in versions if v.fact.subject == code and v.fact.source_id == event["id"] and
@@ -82,15 +82,15 @@ def interpret(event, now, versions=()):
     result["tone"] = "mixed"
     if not change:
         result.update(tone="neutral",label="读数持平" if basis=="前值" else "符合"+basis,
-                      explanation="本次读数与对照值一致。",watch="观察后续修订、其他同刻发布及股债反应。")
+                      explanation="本次读数与对照值一致。",watch="接着看数据有没有修订、同时还公布了什么，以及股市和债市怎么走。")
     elif kind in ("inflation","policy"):
         negative = change > 0
         result.update(tone="negative" if negative else "positive",
             label=("通胀压力，偏利空" if negative else "通胀缓和，偏利好") if kind=="inflation" else
                   ("利率压力，偏利空" if negative else "利率缓和，偏利好"),
-            explanation="较高读数可能提高利率与估值压力。" if negative else "较低读数可能缓和贴现率压力。",
-            watch="观察两年期收益率与美元是否同向上行，及 SPY 是否持续承压。" if negative else
-                  "观察两年期收益率是否回落、SPY 是否走强，同时核对增长与信用风险。")
+            explanation="这项数据偏高，市场可能担心利率维持高位。投资者也可能不愿为未来的利润付太高的价格。" if negative else "这项数据偏低，市场对高利率的担忧可能减轻，对估值较高的股票尤其重要。",
+            watch="看看两年期美债收益率和美元是否一起走高，SPY 有没有继续走弱。" if negative else
+                  "看两年期美债收益率回落时 SPY 能否走强，也要留意经济放缓和违约风险。")
         if kind=="inflation" and re.search(r"ISM|PMI",event.get("series_label") or event["title"],re.I):
             state = "涨价广度占优" if actual>50 else "降价广度占优" if actual<50 else "涨价与降价比例持平"
             result["explanation"] = "价格分项反映"+state+"。"+result["explanation"]
@@ -98,23 +98,23 @@ def interpret(event, now, versions=()):
         negative = change > 0
         result.update(tone="negative" if negative else "positive",
             label="融资趋紧，偏利空" if negative else "融资缓和，偏利好",
-            explanation="借贷成本上升可能压制贷款与住房需求。" if negative else
-                        "借贷成本回落可能缓和贷款与住房需求的压力。",
-            watch="观察贷款申请、住房成交及信用利差，核对融资成本变化是否传导至实际需求。")
+            explanation=f"利率高于{basis}。借钱的成本偏高，贷款和购房需求可能受影响。" if negative else
+                        f"利率低于{basis}，可能让更多人愿意贷款或买房。",
+            watch="接着看贷款申请和住房成交有没有变化，也要看信用利差是否扩大。")
     elif kind in ("growth","employment"):
         result.update(label="增长利好，利率扰动" if rising else "增长承压，影响分歧",
-            explanation="经济活动偏强有利于盈利预期，也可能提高利率压力。" if rising else
-                        "经济活动转弱压低增长预期，同时可能缓和利率压力。",
-            watch="观察 SPY 与两年期收益率的共同反应，核对盈利改善能否抵消估值压力。" if rising else
-                  "观察股指、信用风险与利率，核对降息预期能否抵消增长压力。")
+            explanation=f"和{basis}相比，这项数据反映的经济活动偏强。企业可能多赚钱，但利率也可能更难降下来。" if rising else
+                        f"和{basis}相比，经济活动偏弱，企业盈利可能受影响，但市场也可能更期待降息。",
+            watch="看两年期美债收益率上升时，SPY 能不能靠盈利预期改善继续走强。" if rising else
+                  "看利率回落能否带动股指回升，同时留意企业违约风险。")
         name = event.get("series_label") or event["title"]
         if re.search(r"PMI|采购经理|ISM",name,re.I):
             state = "扩张" if actual>50 else "收缩" if actual<50 else "持平"
             subject = "当前 PMI" if re.search(r"PMI|采购经理",name,re.I) else "该调查分项"
             result["explanation"] = subject+"处于"+state+"区间。"+result["explanation"]
     else:
-        result.update(label="影响需结合背景",explanation="该指标需要结合供需、结构分项和其他同刻发布判断。",
-                      watch="核对相关行业、美元与利率的反应，保留相反走势作为反证。")
+        result.update(label="影响需结合背景",explanation="单看这个数字还看不清影响，需要结合供需、分项和同时公布的数据。",
+                      watch="看相关行业、美元和利率怎么走。如果走势相反，就要重新检查原先的解释。")
     return result
 
 

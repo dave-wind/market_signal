@@ -252,12 +252,18 @@
     bar.append(link('正式收盘与按需版对照','/history?mode=research','text-link'));
     const run=button('更新验证',()=>ResearchJobs.submit('/v1/research/validation',run,'validation','模型验证'),'button');
     run.dataset.job='validation';run.disabled=ResearchJobs.busy('validation');bar.append(run);
-    put(panel,'p','冻结判断 → 跟踪实际收盘 → 检验 20 日目标 → 比较价格基线。收盘后自动更新；1 日、5 日只用于过程观察。','hint');
+    put(panel,'p','每天收盘后，把当时的判断和实际走势对一遍。第 1、5 天先看进展，第 20 个交易日再看方向对不对。','hint');
+    const market=put(panel,'div');
     closeStability(panel,ctx);
     paperLedger(panel,ctx);
     priceQuality(panel,ctx);
     try{
       const data=await api('/v1/research/validation',{signal:ctx.signal,force:ctx.force});if(!ctx.alive())return;
+      if(data.market_direction?.length){
+        put(market,'h3','大盘方向看对了吗？');
+        data.market_direction.forEach((line,i)=>put(market,'p',line,i===data.market_direction.length-1?'hint':''));
+        put(market,'small','只看 '+data.plan.model_version+' 的正式收盘评级。下方统计还包括其他场次、板块和个股。','meta');
+      }
       if(data.falsifier_audit){
         const audit=data.falsifier_audit,box=details(panel,'评级反证核验 · '+audit.through),counts={};
         for(const r of audit.checks){const group=r.cohort==='prospective'?'协议启用后发布':'历史原文回看';counts[group]??={};counts[group][r.status]=(counts[group][r.status]||0)+1;}
@@ -272,10 +278,10 @@
       const primary=counts(20),oneDay=counts(1);
       const stats=put(panel,'div',null,'metric-grid');
       for(const [title,value,detail] of [
-        ['真实冻结版次',data.frozen_editions,'实际覆盖 '+data.covered_symbols+' 个行情标的'],
-        ['前瞻主样本',primary.observed+' / '+(primary.targets??'—'),'已到期 / 同日同标的去重目标'],
-        ['一日诊断',oneDay.observed+' / '+(oneDay.targets??'—'),'已观察 / 去重目标；收盘后更新'],
-        ['预测优势','尚未确立','最低日期门槛通过后仍须独立检验']]){
+        ['已保存的研判',data.frozen_editions,'覆盖 '+data.covered_symbols+' 个标的'],
+        ['已核对 20 日结果',primary.observed+' / '+(primary.targets??'—'),'同一天同一标的只计一次'],
+        ['已核对次日表现',oneDay.observed+' / '+(oneDay.targets??'—'),'每天收盘后更新'],
+        ['模型比简单趋势更准吗','还不能确定','样本足够后，还要用新数据检验']]){
         const box=put(stats,'div',null,'panel');put(box,'span',title,'meta');put(box,'h3',value);put(box,'small',detail,'hint');
       }
       put(panel,'p',data.plan.model_version+' · 协议 '+data.plan.schema_version+' · 启用 '+when(data.plan.activated_at)+' · 行情截止 '+data.data_through,'meta');
@@ -309,14 +315,14 @@
         row.difference_ci95?row.difference_ci95.map(value=>(100*value).toFixed(1)).join(' 至 ')+' 个百分点':'—',ui.number(row.mean_rank_ic),statuses[row.evidence_status]])));
       put(panel,'p','20 日方向命中只统计 AI 与基线均有明确方向的配对样本。相同标的、入场日与模型去重；按日期做 20 日区块重采样。评级不是上涨概率。','hint');
       const macro=details(panel,'宏观条件下的表现 · 描述性关联');
-      const names={core_pce_yoy_surprise:'核心 PCE 同比惊喜',core_pce_mom_surprise:'核心 PCE 环比惊喜',core_cpi_yoy_surprise:'核心 CPI 惊喜',
-        nonfarm_surprise:'非农惊喜',unemployment_surprise:'失业率惊喜',demand:'ISM 景气',orders:'ISM 新订单',employment:'ISM 就业',input_prices:'ISM 价格',rates:'美债利率',macro_alignment:'AI 宏观一致性'};
+      const names={core_pce_yoy_surprise:'核心 PCE 同比与预期之差',core_pce_mom_surprise:'核心 PCE 环比与预期之差',core_cpi_yoy_surprise:'核心 CPI 与预期之差',
+        nonfarm_surprise:'非农与预期之差',unemployment_surprise:'失业率与预期之差',demand:'ISM 景气',orders:'ISM 新订单',employment:'ISM 就业',input_prices:'ISM 价格',rates:'美债利率',macro_alignment:'AI 宏观一致性'};
       const states={above_forecast:'高于预期',below_forecast:'低于预期',at_forecast:'符合预期',both_above_50:'均高于 50',both_below_50:'均低于 50',mixed_or_neutral:'分歧 / 中性',both_rising:'共同上行',both_falling:'共同下行',supports:'同向',conflicts:'冲突',mixed:'分歧'};
       const groups=data.condition_groups.filter(row=>row.horizon===20&&names[row.condition]&&!row.state.includes('unavailable'));
       macro.append(ui.table(['模型 / 样本','范围','冻结宏观条件','样本 / 日期数','20 日目标均值'],groups.map(row=>[
         row.model_version+' · '+cohorts[row.cohort],scopes[row.scope],names[row.condition]+' · '+(states[row.state]||row.state),row.observations+' / '+row.entry_dates,ui.pct(row.mean_result_pct,row.scope==='market'?'%':' 个百分点')])));
       if(!groups.length)put(macro,'p','尚无到期的 20 日条件分组。','muted');
-      put(macro,'p','多个条件来自同一批观测，不能当成独立证据；这里不做因果结论或自动选参。','hint');
+      put(macro,'p','同一天的结果可能出现在多个分组里。它们只能说明哪些情况经常一起出现，无法证明因果。','hint');
       const recent=details(panel,'近期前瞻检查点');
       const checkpoints=data.checkpoints.filter(row=>row.prospective).slice(-60).reverse();
       const labels={awaiting_entry:'待入场基准',awaiting_outcome:'待到期',missing_data:'缺行情',diagnostic:'过程观察',supported:'方向获支持',contradicted:'方向未获支持',flat:'持平',neutral:'中性观察'};
@@ -337,6 +343,7 @@
         body.replaceChildren();
         if(!state.policy){put(body,'p','本机尚未登记模拟组合协议。');return;}
         const p=state.policy;
+        put(body,'p','这里模拟买卖个股和行业 ETF。SPY 用来比较同期表现，大盘评级本身不会触发买卖。');
         put(body,'p','研究模拟 · 初始 '+ui.number(p.initial_usd)+' 美元 · 登记于 '+when(p.activated_at),'meta');
         put(body,'p',p.rules);
         put(body,'p','再平衡单标的目标上限 '+(p.max_target_weight*100)+'% · 单边滑点 '+p.slippage_bp+' bp · 佣金 '+p.commission_bp+' bp · 收盘前 '+p.cutoff_minutes+' 分钟截止接收','hint');
@@ -355,6 +362,11 @@
         const precise=(value,digits)=>typeof value==='number'?value.toLocaleString('zh-CN',{maximumFractionDigits:digits}):'—';
         const render=d=>{
           out.replaceChildren();
+          if(p.initial_usd>0&&Number.isFinite(d.nav_usd)&&Number.isFinite(d.benchmark_usd)){
+            const gap=(d.nav_usd-d.benchmark_usd)/p.initial_usd*100;
+            const comparison=Math.abs(gap)<0.005?'和同期 SPY 基本持平':(gap>0?'跑赢':'跑输')+'同期 SPY '+ui.number(Math.abs(gap))+' 个百分点';
+            put(out,'p','截至 '+d.day+'，模拟组合扣费后累计收益 '+ui.pct(100*(d.nav_usd/p.initial_usd-1))+'，'+comparison+'。');
+          }
           out.append(ui.table(['日期','模拟净值 · 美元','同期 SPY · 美元','扣费后超额','最大回撤','当日双边换手','累计成本 · 美元'],[[
             d.day,ui.number(d.nav_usd),ui.number(d.benchmark_usd),ui.pct((d.nav_usd-d.benchmark_usd)/p.initial_usd*100,' 个百分点'),ui.pct(d.max_drawdown_pct),ui.pct(d.turnover_pct),ui.number(d.total_cost_usd)]]));
           const audit=put(out,'p','现金 '+ui.number(d.cash_usd)+' 美元 · '+Object.keys(d.positions_usd).length+' 个模拟持有标的 · ','meta');
@@ -380,7 +392,7 @@
   function backfillMatrix(ctx,reports){
     const panel=put(ctx.root,'section',null,'panel');
     put(panel,'h2','补录对照 · 未来 20 个交易日');
-    put(panel,'p','大盘看 SPY 方向，其他标的看相对 SPY 表现。点击档位查看原始依据和反证。','hint');
+    put(panel,'p','大盘看 SPY 涨跌，其他标的看能否跑赢 SPY。点开评级就能看到原因和需要留意的变化。','hint');
     const cards=new Map();
     for(const entry of reports)for(const c of entry.report.cards){
       if(!cards.has(c.id))cards.set(c.id,{name:c.name,entries:{}});
@@ -395,9 +407,9 @@
       const {report,job}=entry;
       put(detail,'p',entry.label+' · 事后补录 #'+job.result_revision,'eyebrow');
       const title=put(detail,'div',null,'bar');put(title,'h2',c.name);title.append(grade(c));
-      put(detail,'p',ui.alignment[c.macro_alignment]||'','hint');
+      put(detail,'p',ui.ratingSentence(c)+(c.grade&&ui.alignment[c.macro_alignment]||''),'hint');
       for(const reason of c.reasons)put(detail,'p',reason,'backfill-reason');
-      put(detail,'strong','重新评估条件');
+      put(detail,'strong','什么情况会改变判断');
       put(detail,'p',c.falsifier,'backfill-reason');
       const audit=report.audit,code=c.id==='US_MARKET'?'SPY.US':c.id;
       const numbers=entry.verification?.observations?.[code];
@@ -443,7 +455,7 @@
     const states={missing:'无超时冻结包',published:'已有正式研判',pending:'原任务或窗口尚未结束',available:'可补录',
       queued:'已排队',running:'补录中',retry_wait:'等待重试',succeeded:'已补录',failed:'补录未完成'};
     ctx.setTitle('超时补录','研判 / 日期与版本');
-    document.getElementById('page-description').textContent='用当时冻结的证据重新研判。补录按实际完成时间单独保存，不写入每日评级、成绩单或模拟组合。';
+    document.getElementById('page-description').textContent='补录只用当时已经拿到的资料。结果按实际完成时间保存，不计入正式评级、成绩单或模拟组合。';
     const day=ctx.route.query.get('date');
     try{
       const data=await api(backfillApi+(day?'?day='+encodeURIComponent(day):''),{signal:ctx.signal,force:true});
@@ -470,7 +482,7 @@
         },'button primary');
         bar.append(all);controls.push(all);
       }
-      if(data.automatic_since)put(panel,'p','自动补录自 '+historicalTime(data.automatic_since)+' 北京时间起生效。断网后自动重试，跨过原包冻结日的北京零点后只存档。','hint');
+      if(data.automatic_since)put(panel,'p','自动补录自 '+historicalTime(data.automatic_since)+' 北京时间起生效。断网后自动重试，过了资料保存当天的北京午夜，只存档，不推送。','hint');
       put(panel,'p','每场使用首份超时冻结包，由本机 Codex 分批处理，可能消耗模型额度。日线按原核验版本复算，后续核验只供对照。','hint');
       const strip=put(panel,'div',null,'backfill-strip');
       for(const entry of data.items){
@@ -547,7 +559,7 @@
         button(point.date,()=>change({date:point.date}),'text-link'),
         point.grade==null?'—':point.grade+' · '+label(series,point.grade),coverage[point.coverage]])));
       const point=run.points.find(item=>item.date===query.get('date'))||run.points.at(-1),detail=details(panel,point.date+' · 重算依据');
-      point.reasons.forEach(reason=>put(detail,'p',reason));put(detail,'p','反证：'+point.falsifier,'hint');
+      point.reasons.forEach(reason=>put(detail,'p',reason));put(detail,'p','什么情况会改变判断　'+point.falsifier,'hint');
       const limits=details(panel,'重算边界与数据版本');run.limitations.forEach(value=>put(limits,'p',value,'hint'));
       put(limits,'p','日线存档版本 '+run.price_revision+'；所选日宏观版本 '+(point.macro_revision??'缺失'),'meta');
     }catch(error){if(ctx.alive()&&error.name!=='AbortError')put(panel,'p',error.message,'job-error');}

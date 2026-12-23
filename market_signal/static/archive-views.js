@@ -10,7 +10,7 @@
     select.value=String(year);select.onchange=()=>ctx.navigate('/history?mode=annual&year='+select.value);
     const run=button('更新全年汇总',()=>ResearchJobs.submit('/v1/research/annual?year='+year,run,'annual:'+year,'全年汇总'),'button');
     run.dataset.job='annual:'+year;run.disabled=ResearchJobs.busy(run.dataset.job);bar.append(run);
-    put(panel,'p','只合并真实冻结日验证，不重新调用 AI、不补造过去判断。入场年份决定归属，年末目标在下一年继续到期。','hint');
+    put(panel,'p','按起算日所在年份汇总当时保存的判断。年底还没走满 20 个交易日的，明年继续跟踪。','hint');
     const data=await api('/v1/research/annual?year='+year,{signal:ctx.signal,force:ctx.force});if(!ctx.alive())return;
     if(!data){put(panel,'p','该年份尚无已保存汇总，可提交后台任务。','muted');return;}
     const stats=put(panel,'div',null,'metric-grid');
@@ -31,7 +31,7 @@
       pct(row.ai_directional_accuracy==null?null:100*row.ai_directional_accuracy)+' / '+pct(row.price_baseline_accuracy==null?null:100*row.price_baseline_accuracy)])));
     const months=details(panel,'按月覆盖 · 不合并不同模型成绩');
     months.append(table(['入场月','日期数','20 日目标','已到期','等待','缺数'],data.months.map(row=>[row.month,row.entry_dates,row.targets,row.observed,row.pending,row.missing])));
-    const sources=details(panel,'冻结日验证来源');sources.append(table(['截止日','原协议模型','精确修订','内容摘要'],data.source_reports.map(row=>[
+    const sources=details(panel,'逐日核对记录');sources.append(table(['截止日','原协议模型','精确修订','内容摘要'],data.source_reports.map(row=>[
       row.through,row.plan.model_version,String(row.revision),row.sha256.slice(0,16)])));
     data.gaps.forEach(gap=>put(panel,'p',gap,'hint'));
   }

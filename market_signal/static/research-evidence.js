@@ -151,7 +151,7 @@
   async function events(ctx,panel){
     const refresh=button('更新事件研究',()=>ResearchJobs.submit('/v1/research/events',refresh,'research:event-study','事件研究'));
     refresh.dataset.job='research:event-study';panel.append(refresh);
-    put(panel,'p','宏观状态按日和重要发布更新；15／60 分钟窗口跟踪市场反应，时段分别核验，不按分钟重复生成长期判断。来源标注时间与本机可用时间分开，修正与撤回保留版本。','hint');
+    put(panel,'p','每天和重要数据发布后更新经济判断。发布后 15 分钟和 60 分钟的走势只用来看市场反应。原始发布时间、系统收到的时间和更正记录分别保留。','hint');
     await minuteCoverage(ctx,panel);if(!ctx.alive())return;
     const revision=ctx.route.query.get('event')&&ctx.route.query.get('revision');
     const data=await api('/v1/research/events'+(revision?'?revision='+encodeURIComponent(revision):''),{signal:ctx.signal,force:ctx.force});if(!ctx.alive())return;

@@ -205,7 +205,7 @@ class TopicTests(TestCase):
             self.assertEqual(digest.inputs_digest(saved.analysis.model_dump(mode='json')),r.response_hash)
             payload=json.dumps(feishu_push.card(saved,88),ensure_ascii=False)
             self.assertLess(len(payload.encode()),feishu_push.MAX_BYTES)
-            self.assertEqual('农业传导' in payload,'agriculture' in saved.snapshot.topics)
+            self.assertEqual('天气和供需会影响谁' in payload,'agriculture' in saved.snapshot.topics)
         r=agricultural_report()
         r2=r.model_copy(deep=True)
         r2.snapshot.revisions['agriculture']+=1

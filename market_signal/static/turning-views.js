@@ -72,13 +72,13 @@
         c.phase_history.map(r=>[phase[r.phase],when(r.end),pct(r.absolute_pct),pct(r.sector_pct),pct(r.market_pct),pct(r.relative_pp,' 个百分点')])));
       put(section,'p','各段从该时段首根成交线的开盘价算起。缺少边界成交时留空。','hint');
     }
-    if(f.volume_ratio!=null)put(section,'p','同期成交量 '+number(f.volume_ratio)+' 倍 · 同刻配对历史 '+f.controls+' 期 · 价格冲量标准分 '+number(f.absolute_z)+' · 相对冲量标准分 '+number(f.relative_z),'meta');
+    if(f.volume_ratio!=null)put(section,'p','同期成交量 '+number(f.volume_ratio)+' 倍 · 对照过去同一时刻的 '+f.controls+' 期 · 价格冲量标准分 '+number(f.absolute_z)+' · 相对冲量标准分 '+number(f.relative_z),'meta');
     if(f.absolute_score!=null)put(section,'p','价格方向分 '+number(f.absolute_score)+'，相对方向分 '+number(f.relative_score)+'。下一有效窗口低于 +0.25 会撤销偏强判断，高于 −0.25 会撤销偏弱判断。中间区域只有在累计变化和同刻冲量也较小时才判震荡。','hint');
     put(section,'p','价格方向按波动调整后的累计涨跌 45%、同刻冲量 25%、同业涨跌广度 20%、共同宏观背景 10% 加权。各项限幅至 ±1，缺项时按可用权重重新归一。拐点还要求此前五日方向相反，并得到当期动量、行业和至少六成有效同业支持。','hint');
     put(section,'p',d.group.basis+' 有效同业 '+(c.eligible_peers||[]).length+'/'+c.peer_total+' 家。','hint');
-    put(section,'p','价格拐点失效条件 · '+(c.absolute_warning?.falsifier||'本窗口证据不足。'));
-    put(section,'p','相对拐点失效条件 · '+(c.falsifier||'本窗口证据不足。'));
-    (c.gaps||[]).forEach(g=>put(section,'p',g==='缺行情的同业已从广度分母中剔除'?'部分同业未计入本窗口的有效广度。':g,'hint'));
+    put(section,'p','哪些变化会推翻股价转向的判断　'+(c.absolute_warning?.falsifier||'这个时段的资料还不够。'));
+    put(section,'p','哪些变化会推翻相对强弱的判断　'+(c.falsifier||'这个时段的资料还不够。'));
+    (c.gaps||[]).forEach(g=>put(section,'p',g==='缺行情的同业已从广度分母中剔除'?'部分同行缺少报价，计算涨跌家数时已排除。':g,'hint'));
     Object.entries(c.peer_gaps||{}).forEach(([s,reason])=>put(section,'p',s+' · '+reason,'meta'));
     put(section,'h3','当时可见的宏观背景');
     put(section,'p',m?.outlook||'宏观读数暂缺');

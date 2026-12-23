@@ -292,6 +292,48 @@ def daily_unique(rows):
                  for row in sorted(rows,key=lambda row:(row.available_at,row.source_revision))}.values())
 
 
+def market_readout(report):
+    """Describe the formal close subset without adding early results to the scorecard."""
+    closes = set(report.paper_closes.values())
+    rows = daily_unique(r for r in report.checkpoints if r.source_revision in closes
+                        and r.model_version == report.plan.model_version and r.prospective
+                        and r.scope == 'market' and r.symbol == ratings.MARKET)
+    main = [r for r in rows if r.horizon == 20]
+    if not main:
+        return ['当前模型还没有可跟踪的正式收盘大盘评级。']
+    calls = [r for r in main if r.ai_direction]
+    lines = [f'截至 {report.data_through}，共 {len(main)} 次正式收盘判断。'
+             f'{len(calls)} 次明确看涨或看跌，{len(main)-len(calls)} 次中性。']
+    if not calls:
+        return lines + ['中性表示没有明确方向，这些记录不计算对错。']
+    def observed(horizon):
+        return [r for r in rows if r.horizon == horizon and r.ai_direction
+                and r.due_date <= report.data_through and r.result_pct not in (None, 0)]
+    def correct(group):
+        return sum(r.ai_direction * r.result_pct > 0 for r in group)
+    scored = observed(20)
+    if scored:
+        lines.append(f'20 个交易日后，能核对的 {len(scored)} 次里有 {correct(scored)} 次看对了 SPY 的涨跌。')
+        paired = [r for r in scored if r.price_baseline_direction]
+        if paired:
+            trend = sum(r.price_baseline_direction * r.result_pct > 0 for r in paired)
+            lines.append(f'同样这 {len(paired)} 次可比较的判断里，模型看对 {correct(paired)} 次，'
+                         f'照着之前 20 日的涨跌方向猜，看对 {trend} 次。')
+    elif all(r.due_date > report.data_through for r in calls):
+        lines.append(f'还没有一笔走完 20 个交易日。最早要等到 {min(r.due_date for r in calls)} 收盘，才能核对第一次明确的方向判断。')
+    else:
+        lines.append('已到期的记录缺少可核对的价格，或 SPY 涨跌为零，暂时不能评判对错。')
+    early = []
+    for days in (1, 5):
+        sample = observed(days)
+        if sample:
+            early.append(f'第 {days} 个交易日，{len(sample)} 次里有 {correct(sample)} 次方向一致')
+    if early:
+        lines.append('。'.join(early)+'。这只是中途表现，最终看第 20 个交易日。')
+    lines.append('从评级发布并入库后的首个常规收盘算起。中性、持平、缺价和未到期的记录不计对错。相邻日期的观察期可能重叠。')
+    return lines
+
+
 class TrendTally(BaseModel):
     model_version: str
     scope: Literal['market','sector','stock']
@@ -312,6 +354,11 @@ class TrendTally(BaseModel):
 
 class ValidationView(ValidationBoard):
     """Read-only attribution from the checkpoints of this exact saved report."""
+    @computed_field
+    @property
+    def market_direction(self) -> list[str]:
+        return market_readout(self)
+
     @computed_field
     @property
     def trend_disagreements(self) -> list[TrendTally]:

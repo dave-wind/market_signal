@@ -121,15 +121,15 @@ window.showReleaseLinkage=function(board,host){
   board.issues.forEach(text=>put(panel,'p',text,'job-warning'));
 };
 window.showMacroFactors=function(model,box){
-  if(model.stale)put(box,'p','自动采集核验已超过三分钟，下列为最近保存的判断，等待刷新。','job-warning');
+  if(model.stale)put(box,'p','超过三分钟没有核对到新数据。下面是上次的判断。','job-warning');
   put(box,'p',model.outlook,'forward-outlook');
-  put(box,'p','研判更新 '+UI.when(model.as_of)+' · 自动核验 '+UI.when(model.checked_at||model.as_of)+' · '+model.schema_version,'meta');
+  put(box,'p','研判更新 '+UI.when(model.as_of)+' · 上次检查 '+UI.when(model.checked_at||model.as_of)+' · '+model.schema_version,'meta');
   const review=model.review_status;
   if(review&&['queued','cooldown','daily_limit','awaiting_result','awaiting_close','close_queued','close_running','close_retry_wait','close_waiting_manual'].includes(review.state))put(box,'p',{
     queued:'已提交市场、板块与关注股联动复评，进度见研判任务。',
     cooldown:'新信息已纳入宏观条件，额外复评等待 '+UI.when(review.next_at)+' 后执行。',
     daily_limit:'新信息已纳入宏观条件，今日额外复评已达上限；后续盘前与收盘评级继续更新。',
-    awaiting_result:'新信息等待评级采用与历史对账，任务已提交不等于核验完成。',
+    awaiting_result:'任务已提交。等新评级出来，再核对它是否用到了这次公布的数据。',
     awaiting_close:'新信息将在收盘后 15 分钟的正式评级中核对。',
     close_queued:'收盘版已排队，统一采用最新可用的经济发布。',
     close_running:'收盘版正在研判，完成后自动核验评级与历史。',
@@ -138,17 +138,17 @@ window.showMacroFactors=function(model,box){
   }[review.state],'hint');
   const signal=value=>value==null?'依据不足':value>.15?'支持':value<-.15?'压力':'分歧 / 中性';
   macroTable(box,['维度','环境倾向','有效因子组'],['growth','inflation','policy','financial','risk'].map(key=>model.dimensions[key]).filter(Boolean).map(row=>[row.name,signal(row.score),row.factor_ids.length]));
-  const scenarios=UI.details(box,'未来场景与改变判断的条件');
-  macroTable(scenarios,['场景','触发条件','未来判断','反证'],model.scenarios.map(row=>[row.name,row.condition,row.judgment,row.falsifier]));
+  const scenarios=UI.details(box,'接下来可能出现哪些情况');
+  macroTable(scenarios,['情形','如果出现这些变化','可能有什么影响','什么会改变判断'],model.scenarios.map(row=>[row.name,row.condition,row.judgment,row.falsifier]));
   if(model.upcoming.length){
-    const next=UI.details(box,'下一次关键发布与 FOMC 阶段');
+    const next=UI.details(box,'下一次数据发布和美联储议程');
     macroTable(next,['事件','时间','状态 / 来源预期'],model.upcoming.map(row=>[row.name,UI.when(row.release_at),
-      ({scheduled:'待公布',awaiting_actual:'到时待补实际值',awaiting_verified_content:'等待核验实际内容'}[row.status]||row.status)+
+      ({scheduled:'待公布',awaiting_actual:'已到公布时间，还没拿到数值',awaiting_verified_content:'等待核验实际内容'}[row.status]||row.status)+
       (row.latest_source_forecast!=null?' · 预期 '+row.latest_source_forecast:'')]));
   }
   const inputs=UI.details(box,'领先、同步、确认信号与发布质量');
   const roles={leading:'领先',coincident:'同步',confirmation:'确认'};
-  macroTable(inputs,['因子组','角色','读数 / 量纲','观测时间','解释与证据'],model.factors.map(row=>[
+  macroTable(inputs,['因子组','角色','数值 / 单位','观测时间','解释与证据'],model.factors.map(row=>[
     row.name,roles[row.role],row.value+' '+row.unit,UI.when(row.observed_at),row.detail+' · '+row.source_ids.join(', ')]));
   macroTable(inputs,['发布 / 统计期','实际 / 本机首次','公布前已存预期','修订 / 质量'],model.release_quality.slice(0,12).map(row=>[
     row.name+' / '+row.period,(row.actual??'—')+' / '+(row.first_actual??'—')+' '+(row.unit||'来源量纲未核')+

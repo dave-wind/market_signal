@@ -14,6 +14,7 @@ from pydantic import AwareDatetime, BaseModel, Field, SecretStr
 
 from .macro_regime import KEY, Regime, recent
 from .market_context import ROOT
+from .model_output import PLAIN_ZH
 from .decision_input import DecisionInput, market_input
 from .resource_store import ResourceUnavailable, latest_resource, read_resource
 
@@ -159,6 +160,7 @@ def judge(snapshot):
     ids = {r["id"] for r in snapshot["readings"]}
     if snapshot.get("history"):
         ids.update("history."+field for field in snapshot["history"])
+    prompt += '\n'+PLAIN_ZH+'说清楚经济数据如何影响企业盈利、借款成本或市场预期，只讨论有依据的影响。'
     prompt += " evidence_ids 只能逐字选自：" + ", ".join(sorted(ids))
 
     def complete(instructions):
