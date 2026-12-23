@@ -132,6 +132,7 @@ def poll(bot, stop):
         state='ok',
     )
     retry = False
+    last_read = state['through']
     try:
         with httpx.Client(timeout=8, follow_redirects=False, trust_env=False) as client:
             bot_id = app.bot_id(client)
@@ -144,12 +145,14 @@ def poll(bot, stop):
                     continue
                 if not start <= created <= end:
                     continue
+                # Feishu returns ascending pages. Preserve progress if a later page fails.
+                last_read = max(last_read, int(created))
                 query = question(item, app.chat_id, bot_id)
                 if query is None:
                     continue
                 mid = item['message_id']
                 receipt = push.receipt(push.question_key(app, mid))
-                if receipt and receipt.status not in ('retry_wait', 'sending'):
+                if receipt and receipt.status != 'retry_wait':
                     continue
                 if receipt and receipt.retry_at and receipt.retry_at > now:
                     retry = True
@@ -170,9 +173,16 @@ def poll(bot, stop):
                     log.warning('Dave query unavailable (%s)', type(exc).__name__)
                     payload = card('Dave 查询', ['这项查询暂时不可用，请稍后再查或发送“帮助”。'])
                 deadline = datetime.fromtimestamp(created, timezone.utc) + MAX_AGE
-                result = push.deliver_once(
-                    0, bot, payload, lambda at, until=deadline: at >= until, reply_to=mid
-                )
+                if datetime.now(timezone.utc) >= deadline:
+                    continue
+                try:
+                    result = push.deliver_once(
+                        0, bot, payload, lambda at, until=deadline: at >= until, reply_to=mid
+                    )
+                except ResourceUnavailable:
+                    retry = True
+                    state['state'] = 'reply_deferred'
+                    continue
                 if result['status'] == 'sent':
                     if memory:
                         thread.remember(**memory)
@@ -188,6 +198,8 @@ def poll(bot, stop):
         if not retry:
             state['through'] = end
     except AppError as exc:
+        if not retry:
+            state['through'] = last_read
         state['state'] = 'missing_group_scope' if exc.code == 'app_230027' else exc.code
     except Exception as exc:
         state['state'] = 'poll_failed'

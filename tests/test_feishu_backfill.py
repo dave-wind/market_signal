@@ -164,6 +164,35 @@ class FeishuBackfillTest(TestCase):
             save.assert_not_called()
             enqueue.assert_not_called()
 
+    def test_overlapping_notices_and_more_than_32_items_do_not_repeat_or_hide_a_job(self):
+        notices = [(i, str(i)) for i in range(1, 36)]
+        def load(key, model, rid):
+            ids = ['first', 'second'] if rid == 1 else ['second', 'third'] if rid == 2 else [key]
+            return rid, NOW, fb.Notice(requested_at=NOW, job_ids=ids).model_dump(mode='json')
+        def job(key):
+            if key == '3':
+                raise LookupError('bad record')
+            return NS(id=key, task=TASK, status='succeeded')
+        with (
+            patch.object(fb.jobs,'database') as db,
+            patch.object(fb,'committed_resource',side_effect=load),
+            patch.object(fb.jobs,'get_job',side_effect=job),
+            patch.object(push,'receipt',return_value=None) as receipt,
+            patch.object(fb,'_notify_today') as send,
+        ):
+            cur=db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            cur.fetchall.return_value=notices
+            fb.flush(BOT,NOW)
+            self.assertNotIn('LIMIT',cur.execute.call_args.args[0])
+            ids=[j.id for call in send.call_args_list for j in call.args[2]]
+            self.assertEqual(ids[:3],['first','second','third'])
+            self.assertEqual(ids[-1],'35')
+            self.assertEqual(len(ids),len(set(ids)))
+            send.reset_mock()
+            receipt.side_effect=lambda rid: NS(status='sent') if rid==1 else None
+            fb.flush(BOT,NOW)
+            self.assertEqual([j.id for j in send.call_args_list[0].args[2]],['third'])
+
     def test_notification_uses_frozen_beijing_day_for_each_slot_and_rechecks_midnight(self):
         close = line('succeeded')
         pre = line('succeeded')

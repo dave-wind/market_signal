@@ -1,5 +1,6 @@
 """Dave commands and same-day completion cards for frozen historical research."""
 
+import logging
 import re
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
@@ -14,6 +15,7 @@ from .feishu_research import card
 from .resource_store import committed_resource, read_resource
 
 NOTICE = 'rating-backfill-notice/1.0/'
+log = logging.getLogger('market_signal.feishu')
 PERIODS = {'盘前': 'pre', '按需': 'query', '开盘': 'query', '收盘': 'close'}
 STATES = {
     'available': '可补录',
@@ -233,33 +235,44 @@ def flush_automatic(cfg, now):
         )
         entries = cur.fetchall()
     for job_id, rid in entries:
-        receipt = push.receipt(rid)
-        if receipt and (receipt.status != 'retry_wait' or (receipt.retry_at and receipt.retry_at > now)):
-            continue
-        job = jobs.get_job(job_id)
-        if isinstance(job.task, backfill.Task) and job.task.automatic and job.result_revision == rid:
-            _notify_today(rid, bot, [job], now)
+        try:
+            receipt = push.receipt(rid)
+            if receipt and (receipt.status != 'retry_wait' or (receipt.retry_at and receipt.retry_at > now)):
+                continue
+            job = jobs.get_job(job_id)
+            if isinstance(job.task, backfill.Task) and job.task.automatic and job.result_revision == rid:
+                _notify_today(rid, bot, [job], now)
+        except Exception as exc:
+            log.warning('Automatic backfill notification deferred revision=%s (%s)', rid, type(exc).__name__)
 
 
 def flush(bot, now=None):
     """Resumable group-only notifications. Web requests alone never produce messages."""
     now = now or datetime.now(UTC)
     prefix = NOTICE + bot.app.identity() + '/'
+    midnight = now.astimezone(push.BJ).replace(hour=0, minute=0, second=0, microsecond=0)
     with jobs.database() as conn, conn.cursor() as cur:
         cur.execute(
             'SELECT id,resource_key FROM msr_v1_resource WHERE resource_key LIKE %s '
-            'AND first_seen_at_utc>=UTC_TIMESTAMP()-INTERVAL 1 DAY ORDER BY id DESC LIMIT 32',
-            (prefix + '%',),
+            'AND first_seen_at_utc BETWEEN %s AND %s ORDER BY id',
+            (prefix + '%', midnight.astimezone(UTC).replace(tzinfo=None), now.astimezone(UTC).replace(tzinfo=None)),
         )
         notices = cur.fetchall()
+    # A request for a full day and another for just one period can share jobs.
+    # The earliest notice owns each job even after delivery, retries or a restart.
+    owned = set()
     for rid, k in notices:
-        receipt = push.receipt(rid)
-        if receipt and receipt.status != 'retry_wait':
-            continue
-        notice = Notice.model_validate(committed_resource(k, Notice, rid)[2])
-        batch = [jobs.get_job(j) for j in notice.job_ids]
-        if not batch or not all(
-            isinstance(j.task, backfill.Task) and j.status in jobs.TERMINAL for j in batch
-        ):
-            continue
-        _notify_today(rid, bot, [j for j in batch if not j.task.automatic], now)
+        try:
+            notice = Notice.model_validate(committed_resource(k, Notice, rid)[2])
+            ids = [j for j in dict.fromkeys(notice.job_ids) if j not in owned]
+            owned.update(ids)
+            if not ids:
+                continue
+            receipt = push.receipt(rid)
+            if receipt and (receipt.status != 'retry_wait' or (receipt.retry_at and receipt.retry_at > now)):
+                continue
+            batch = [jobs.get_job(j) for j in ids]
+            if all(isinstance(j.task, backfill.Task) and j.status in jobs.TERMINAL for j in batch):
+                _notify_today(rid, bot, [j for j in batch if not j.task.automatic], now)
+        except Exception as exc:
+            log.warning('Backfill notification deferred revision=%s (%s)', rid, type(exc).__name__)

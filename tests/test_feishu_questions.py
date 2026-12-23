@@ -175,6 +175,26 @@ class FeishuTests(TestCase):
             p.assert_not_called()
             self.assertAlmostEqual(stop.wait.call_args.args[0], qa.POLL_SECONDS, delta=1)
 
+    def test_partial_pages_resume_and_interrupted_sends_do_not_run_questions_again(self):
+        def partial(*args):
+            yield message('大盘')
+            raise api.AppError('app_history_incomplete')
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(qa, 'STATE', Path(tmp) / 'state.json'),
+            patch.object(api.App,'bot_id',return_value=DAVE),
+            patch.object(api.App,'messages',side_effect=partial),
+            patch.object(push,'receipt',return_value=NS(status='sending')),
+            patch.object(qa,'answer') as answer,
+            patch.object(push,'deliver_once') as send,
+        ):
+            before=int(datetime.now(timezone.utc).timestamp())-90
+            qa._save(dict(group=APP.identity(),enabled_at=before,through=before))
+            qa.poll(BOT,Event())
+            answer.assert_not_called()
+            send.assert_not_called()
+            self.assertGreater(qa._state(APP)['through'],before)
+
     def test_only_fresh_completed_news_review_is_eligible(self):
         now = datetime.now(timezone.utc)
         book = NS(evidence={'news_review': {'adopted': {'one': [1]}}}, published_at=now)
@@ -187,7 +207,7 @@ class FeishuTests(TestCase):
             patch.object(push, 'deliver_once') as send,
         ):
             db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value.fetchall.return_value = [
-                (10, 'TSLA.US')
+                {'result_revision':10, 'symbol':'TSLA.US'}
             ]
             schedule.review_alerts(NS(auto_push=False), now)
             schedule.review_alerts(NS(auto_push=True), now + timedelta(minutes=16))

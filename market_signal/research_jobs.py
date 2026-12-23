@@ -247,6 +247,16 @@ def _admit(target,slot,version,request_key,*,task=None,retry_of=None,config=None
         cur.execute("SELECT GET_LOCK(CONCAT(DATABASE(),':research-job-admission'),1) AS acquired")
         if cur.fetchone()['acquired'] != 1:
             raise ResourceUnavailable('任务提交繁忙，请稍后重试。')
+        if isinstance(task,BriefTask) and task.period in ('pre','mid','late','close','weekly') and not task.makeup_for:
+            # Re-reading configuration or changing the engine must not enqueue a second edition.
+            cur.execute("SELECT * FROM msr_v1_analysis_job WHERE symbol=%s AND model_version=%s "
+                        "AND request_day=%s AND status<>'failed' "
+                        "AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.kind'))='sector-brief' "
+                        "AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.period'))=%s "
+                        "ORDER BY (status='succeeded') DESC,create_time LIMIT 1",
+                        (target,version,task.day,task.period))
+            existing=cur.fetchone()
+            if existing:return _job(existing)
         if daily:
             if target!=ratings.MARKET or slot!='query' or task is not None:
                 raise ValueError('日内补研仅支持当前市场整批研判。')
@@ -438,15 +448,24 @@ def fail(claimed,code,message,*,retryable=False,config=None):
             if code not in ('backfill_offline','backfill_pending','deadline_exceeded','worker_shutdown',
                             'worker_exit','worker_start_failed','source_unavailable'):
                 limit=config.max_attempts
+    if isinstance(job.task,BriefTask) and retryable:
+        if (job.task.period!='manual' and code=='source_unavailable'
+                and any(s in message for s in ('ConnectError','ConnectTimeout','PoolTimeout','HTTP 429','等待刷新'))):
+            # Only extend retries for failures before inference or a definite rate limit.
+            delay=(60,120,300,600)[min(3,max(0,job.attempt-1))]
+            limit=max(limit,job.attempt+1)
+        if datetime.now(timezone.utc)+timedelta(seconds=delay)>=job.task.deadline:
+            retryable=False
     retry=retryable and job.attempt<limit
     status='retry_wait' if retry else 'failed'
     with database() as conn,conn.cursor() as cur:
         cur.execute("UPDATE msr_v1_analysis_job SET status=%s,stage=%s,message=%s,error_code=%s,error_message=%s,owner_token=NULL,"
                     "active_key=CASE WHEN %s THEN active_key ELSE NULL END,lease_until=NULL,"
                     "next_attempt_at=TIMESTAMPADD(SECOND,%s,UTC_TIMESTAMP(6)),"
-                    "finished_at=CASE WHEN %s THEN NULL ELSE UTC_TIMESTAMP(6) END,update_time=UTC_TIMESTAMP(6) "
+                    "finished_at=CASE WHEN %s THEN NULL ELSE UTC_TIMESTAMP(6) END,update_time=UTC_TIMESTAMP(6),"
+                    "max_attempts=GREATEST(max_attempts,%s) "
                     "WHERE job_id=%s AND owner_token=%s AND status='running' AND lease_until>UTC_TIMESTAMP(6)",
-                    (status,status,'暂时失败，等待自动重试' if retry else '研判未完成，可查看原因并重试',code,message[:500],retry,delay,retry,claimed.job.id,claimed.token))
+                    (status,status,'暂时失败，等待自动重试' if retry else '研判未完成，可查看原因并重试',code,message[:500],retry,delay,retry,limit if retry else 0,claimed.job.id,claimed.token))
         changed=cur.rowcount==1;conn.commit();return changed
 
 

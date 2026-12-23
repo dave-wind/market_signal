@@ -1,6 +1,7 @@
 """Disposable queue, replayed public input, simulated inference and a local Feishu sink. No network requests."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime,timedelta,timezone
+from threading import Event
 import json,os
 from unittest.mock import patch
 from uuid import uuid4
@@ -34,6 +35,7 @@ def run():
             answer=reference.analysis.model_copy(update={'urgent':False})
             # A synthetic slot, never inserted into the operator's DB. The actual wall clock is untouched.
             with patch.object(news,'due',return_value=('mid',now,now+timedelta(minutes=10))),\
+                 patch.object(feishu,'_phase_ended',return_value=False),\
                  patch.object(digest,'freeze',return_value=sample),\
                  patch.object(digest,'deepseek_json',return_value=('test-sink',answer.model_dump_json())) as api,\
                  patch.object(feishu,'local_bot',return_value=(configured,'ready')),\
@@ -47,6 +49,7 @@ def run():
                 job=jobs.get_job(ids[0])
                 assert job.status=='succeeded',job.error_code
                 assert clock.admit_time(cfg,now).id==job.id
+                assert clock.enqueue(job.task.model_copy(update={'engine':'test-changed'})).id==job.id
                 assert jobs.claim() is None
                 client=TestClient(app)
                 assert client.get('/v1/analysis-jobs/'+job.id+'/result').status_code==200
@@ -61,21 +64,52 @@ def run():
                 assert '行业板块' in str(elements) and '关注股' in str(elements)
                 assert len(json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode())<feishu.MAX_BYTES
                 assert 'rating_changes' not in json.loads(api.call_args.args[2])
+                # A second revision can exist for a manual makeup. Give it a real queue row
+                # and a replayed result, without making a second inference request.
+                task=job.task.model_copy(update={'bucket':'manual-makeup:'+job.task.bucket})
+                makeup=clock.enqueue(task)
+                assert makeup.id!=job.id
+                second=jobs.claim()
+                assert second.job.id==makeup.id
+                key=digest.OUTPUT+digest.identity(task)
+                copy=digest.read(pin)[1].model_copy(update={'key':key})
+                digest.read_resource(key,lambda:copy.model_dump(mode='json'),digest.Report,None)
+                another=digest.committed_resource(key,digest.Report)[0]
+                assert jobs.succeed(second,key,another)
+                # Bury both before the first outbox sweep. Recent jobs are a UI page only.
+                for i in range(15):
+                    clock.enqueue(job.task.model_copy(update={'period':'manual' if i%2 else 'alert',
+                                                               'bucket':f'noise-{i}','push':False}))
+                assert not {j.id for j in clock.recent()} & {job.id,makeup.id}
                 current=datetime.now(timezone.utc)
-                clock.reconcile(cfg,current)
+                # Hold the first transport call open while a manual makeup requests the same slot.
+                entered,release=Event(),Event()
+                def slow_sink(*args):
+                    entered.set()
+                    assert release.wait(10)
+                    return 'sent','ok'
+                sink.side_effect=slow_sink
+                with ThreadPoolExecutor(max_workers=2) as workers:
+                    automatic=workers.submit(clock.reconcile,cfg,current)
+                    try:
+                        assert entered.wait(10)
+                        concurrent=workers.submit(feishu.push,another)
+                    finally:
+                        release.set()
+                    automatic.result()
+                    assert concurrent.result()['detail']=='slot_already_sent'
+                sink.side_effect=None
                 clock.reconcile(cfg,current+timedelta(seconds=15))
                 assert sink.call_count==1
+                assert feishu.receipt(another).detail=='slot_already_sent'
                 with ThreadPoolExecutor(max_workers=3) as workers:
                     packets=list(workers.map(lambda _:feishu.push(pin),range(6)))
+                    duplicates=list(workers.map(lambda _:feishu.push(another),range(3)))
+                assert all(p['status']=='blocked' for p in duplicates)
                 assert len(set(p['at'] for p in packets))==1 and packets[0]['status']=='sent'
                 assert api.call_count==sink.call_count==1
                 assert sink.call_args.args[1]==payload
                 assert feishu.receipt(pin).attempt==1
-                # Bury the delivered card outside the dashboard without running any extra jobs.
-                for i in range(15):
-                    clock.enqueue(job.task.model_copy(update={'period':'manual' if i%2 else 'alert',
-                                                               'bucket':f'noise-{i}','push':False}))
-                assert all(j.id!=job.id for j in clock.recent())
                 cutoff=datetime.now(timezone.utc)
                 assert ratings._last_delivery('mid',cutoff) is None
                 assert ratings._last_delivery('late',now) is None

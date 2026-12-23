@@ -431,6 +431,21 @@ test('scheduled preview plots the frozen step series with no additional request'
   assert.ok(app.calls.every(x=>x.method==='GET'));
 });
 
+test('briefing preview explains a duplicate slot without offering a second send',async()=>{
+  const app=harness('/history?mode=briefings',url=>{
+    if(url==='/v1/research/briefings')return {enabled:true,webhook:'ready',topics:{},upcoming:[],
+      jobs:[{revision:22,label:'盘中补报',created_at:'2026-12-11T16:30:00Z'}]};
+    if(url==='/v1/research/briefings/22')return {revision:22,report:{snapshot:{reports:[]},analysis:{views:[]}},
+      preview:{expired:false,configuration:'ready',receipt:{status:'blocked',detail:'slot_already_sent',at:'2026-12-11T16:35:00Z'},
+        payload:{card:{header:{title:{content:'盘中补报'}},elements:[]}}}};
+    if(url==='/v1/research/sector-news')return {headlines:{},history:Object.fromEntries([1,7,30].map(k=>[k,{topics:{},editions:0}]))};
+  });
+  await settle();
+  assert.match(app.view(),/同一场次已有简报送达/);
+  assert.ok(app.controls().find(el=>el.textContent==='推送到飞书').disabled);
+  assert.ok(app.calls.every(x=>x.method==='GET'));
+});
+
 test('briefings show the group poll and fallback without a send action',async()=>{
   const app=harness('/history?mode=briefings',url=>{
     if(url==='/v1/research/briefings')return {enabled:true,webhook:'ready',app_fallback:true,topics:{},upcoming:[],jobs:[],

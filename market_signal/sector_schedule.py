@@ -10,10 +10,11 @@ from . import research_jobs as jobs,ratings,briefing_ratings
 from .evidence_contract import Contract
 from .market_context import NY
 from .macro_commentary import deepseek_agent
-from .resource_store import ResourceNotFound,committed_resource,resources_at,update_on_change
+from .resource_store import ResourceNotFound,committed_resource,read_resource,resources_at,update_on_change
 
 log=logging.getLogger('market_signal.briefing')
 BUDGET=news.VERSION+':alerts'
+MANUAL_SEND=news.VERSION+':send-request:'
 
 
 class Admission(Contract):
@@ -50,7 +51,9 @@ def manual(push=False):
     if push and job.task and not job.task.push:
         # A preview from this same slot already exists. Do not pay for another analysis.
         if job.status=='succeeded':feishu.push(job.result_revision)
-        else:raise ValueError('同一时段已有任务，完成后可按版本直接推送')
+        elif job.status in jobs.ACTIVE:
+            read_resource(MANUAL_SEND+job.id,lambda:task.model_dump(mode='json'),news.BriefTask,None)
+        else:raise ValueError('简报尚未生成成功，请先检查失败原因。')
     return job
 
 
@@ -95,8 +98,8 @@ def recent(limit=15):
         return [jobs._job(row) for row in cur.fetchall()]
 
 
-def sent_briefings(periods, cutoff):
-    """Earlier scheduled reports visible at cutoff, newest confirmed delivery first."""
+def scheduled_revisions(periods, cutoff):
+    """Completed scheduled reports on the same New York day, including makeups."""
     if not periods:
         return []
     day = cutoff.astimezone(NY).date()
@@ -113,7 +116,13 @@ def sent_briefings(periods, cutoff):
             "AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.period')) IN %s",
             (ratings.MARKET, start, end, news.VERSION, end, day.isoformat(), tuple(periods)),
         )
-        candidates = cur.fetchall()
+        return cur.fetchall()
+
+
+def sent_briefings(periods, cutoff):
+    """Earlier scheduled reports visible at cutoff, newest confirmed delivery first."""
+    day = cutoff.astimezone(NY).date()
+    candidates = scheduled_revisions(periods, cutoff)
     # Read the last receipt actually committed by cutoff, including webhook-to-app fallback.
     keys = [feishu.PREFIX + str(rid) for rid, _ in candidates]
     receipts = resources_at(keys, feishu.Delivery, cutoff)
@@ -129,29 +138,67 @@ def sent_briefings(periods, cutoff):
     return sorted(sent, reverse=True)
 
 
-def reconcile(cfg,now):
-    for job in recent():
-        if job.status!='succeeded' or not job.finished_at or now-job.finished_at>feishu.MAX_AGE:continue
-        rid,report=digest.read(job.result_revision)
-        if feishu.stale(report,now):continue
-        if job.task.period=='alert':
-            if not report.analysis.urgent:continue
-            if cfg.codex_review:
-                try:
-                    from .analysis_control import settings
-                    if settings().mode=='codex':
-                        from .research_runs import submit_question
-                        from .manual_analysis import request_dispatch
-                        review=submit_question({'operation':'news_impact','brief_revision':rid})
-                        if review.status in jobs.ACTIVE:request_dispatch(review.id)
-                except Exception as exc:log.warning('Codex event review deferred (%s)',type(exc).__name__)
-        old=feishu.receipt(rid)
-        if old and old.status=='sending':
-            if now-old.at>timedelta(seconds=45):feishu.push(rid)
-            continue
-        if old and (old.status!='retry_wait' or (old.retry_at and old.retry_at>now)):continue
-        if not old and not (job.task.push and (job.task.period=='manual' or cfg.auto_push)):continue
-        if feishu.local_bot()[1]=='ready':feishu.push(rid)
+def _completed(kind, now, age):
+    """Read the whole live delivery window, independently of the dashboard page size."""
+    end = now.astimezone(timezone.utc).replace(tzinfo=None)
+    scope = "model_version=%s" if kind == 'sector-brief' else "scope='stock'"
+    args = (end-age, end, kind) + ((news.VERSION,) if kind == 'sector-brief' else ())
+    with jobs.database() as conn, conn.cursor(DictCursor) as cur:
+        cur.execute(
+            "SELECT job_id, result_revision, symbol, task_json FROM msr_v1_analysis_job "
+            "WHERE status='succeeded' AND result_revision IS NOT NULL "
+            "AND finished_at BETWEEN %s AND %s AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.kind'))=%s "
+            "AND " + scope + " ORDER BY finished_at, job_id", args)
+        return cur.fetchall()
+
+
+def _briefing(cfg, now, entry):
+    task = news.BriefTask.model_validate_json(entry['task_json'])
+    rid = entry['result_revision']
+    old = feishu.receipt(rid)
+    # A confirmed urgent item can still need its independent research review after a restart.
+    review = task.period == 'alert' and cfg.codex_review
+    permitted = task.period == 'manual' or cfg.auto_push
+    requested = task.push
+    if task.period == 'manual' and not requested and old is None:
+        try:
+            request = news.BriefTask.model_validate(committed_resource(MANUAL_SEND+entry['job_id'],news.BriefTask)[2])
+            requested = request.push and digest.identity(request) == digest.identity(task)
+        except ResourceNotFound:
+            return
+    due = permitted and (requested if old is None else
+                         old.status == 'retry_wait' and (not old.retry_at or old.retry_at <= now))
+    if not (review or due):
+        return
+    _, report = digest.read(rid)
+    if report.key != digest.OUTPUT + digest.identity(task) or report.snapshot.period != task.period:
+        raise ResourceNotFound('简报与任务版本不符')
+    if feishu.stale(report, now):
+        return
+    if task.period == 'alert':
+        if not report.analysis.urgent:
+            return
+        if review:
+            try:
+                from .analysis_control import settings
+                if settings().mode == 'codex':
+                    from .research_runs import submit_question
+                    from .manual_analysis import request_dispatch
+                    result = submit_question({'operation':'news_impact','brief_revision':rid})
+                    if result.status in jobs.ACTIVE:
+                        request_dispatch(result.id)
+            except Exception as exc:
+                log.warning('Codex event review deferred (%s)', type(exc).__name__)
+    if due and feishu.local_bot()[1] == 'ready':
+        feishu.push(rid, automatic=True)
+
+
+def reconcile(cfg, now):
+    for entry in _completed('sector-brief', now, feishu.MAX_AGE):
+        try:
+            _briefing(cfg, now, entry)
+        except Exception as exc:
+            log.warning('Briefing delivery deferred revision=%s (%s)', entry['result_revision'],type(exc).__name__)
 
 
 def review_alerts(cfg,now):
@@ -160,38 +207,42 @@ def review_alerts(cfg,now):
     bot,configured=feishu.local_bot()
     if configured!='ready' or not bot.news_review_push:return
     from .feishu_research import rating_card
-    with jobs.database() as conn,conn.cursor() as cur:
-        cur.execute("SELECT result_revision,symbol FROM msr_v1_analysis_job WHERE status='succeeded' "
-                    "AND scope='stock' AND finished_at>=UTC_TIMESTAMP(6)-INTERVAL 15 MINUTE "
-                    "AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.kind'))='news-review' "
-                    "ORDER BY finished_at LIMIT 32")
-        entries=cur.fetchall()
-    for rid,symbol in entries:
-        old=feishu.receipt(rid)
-        if old and old.status not in ('sending','retry_wait'):continue
-        if old and old.retry_at and old.retry_at>now:continue
-        book=ratings.saved_rating(symbol,rid)
-        if not (book.evidence.get('news_review') or {}).get('adopted'):continue
-        deadline=book.published_at+timedelta(minutes=15)
-        if not book.published_at<=now<deadline:continue
-        payload=rating_card(book,symbol,bot.keyword,review=True)
-        feishu.deliver_once(rid,bot,payload,lambda at,until=deadline:at>=until)
+    for entry in _completed('news-review', now, timedelta(minutes=15)):
+        rid, symbol = entry['result_revision'], entry['symbol']
+        try:
+            old=feishu.receipt(rid)
+            if old and old.status!='retry_wait':continue
+            if old and old.retry_at and old.retry_at>now:continue
+            book=ratings.saved_rating(symbol,rid)
+            if not (book.evidence.get('news_review') or {}).get('adopted'):continue
+            deadline=book.published_at+timedelta(minutes=15)
+            if not book.published_at<=now<deadline:continue
+            payload=rating_card(book,symbol,bot.keyword,review=True)
+            feishu.deliver_once(rid,bot,payload,lambda at,until=deadline:at>=until)
+        except Exception as exc:
+            log.warning('News review delivery deferred revision=%s (%s)',rid,type(exc).__name__)
 
 
 def collect_loop(stop):
     from concurrent.futures import ThreadPoolExecutor
     from . import agriculture
-    with ThreadPoolExecutor(max_workers=1,thread_name_prefix='agri-read') as pool:
+    with ThreadPoolExecutor(max_workers=2,thread_name_prefix='sector-read') as pool:
         _collect(stop,pool,agriculture)
 
 
 def _collect(stop,pool,agriculture):
     from .feishu_backfill import flush_automatic
     scan_at=0.0
+    scan=None
+    recover_at=0.0
     agriculture_at=0.0
     pending=None
     while not stop.is_set():
         try:
+            if monotonic()>=recover_at:
+                recover_at=monotonic()+60
+                try:feishu.recover_interrupted(datetime.now(timezone.utc))
+                except Exception as exc:log.warning('Receipt recovery deferred (%s)',type(exc).__name__)
             if pending is not None and pending.done():
                 if pending.exception():log.warning('Agriculture coverage deferred (%s)',type(pending.exception()).__name__)
                 pending=None
@@ -201,10 +252,12 @@ def _collect(stop,pool,agriculture):
                 if topic and pending is None and monotonic()>=agriculture_at:
                     pending=pool.submit(agriculture.refresh,topic)
                     agriculture_at=monotonic()+cfg.scan_seconds
-                if monotonic()>=scan_at:
+                if scan is not None and scan.done():
+                    if scan.exception():log.warning('Sector poll postponed (%s)',type(scan.exception()).__name__)
+                    scan=None
+                if scan is None and monotonic()>=scan_at:
                     scan_at=monotonic()+cfg.scan_seconds
-                    try:news.refresh(cfg)
-                    except Exception as exc:log.warning('Sector poll postponed (%s)',type(exc).__name__)
+                    scan=pool.submit(news.refresh,cfg)
                 for name,action in (('scheduled',admit_time),('alert',alert),('outbox',reconcile),
                                     ('reviews',review_alerts),('backfills',flush_automatic)):
                     try:action(cfg,datetime.now(timezone.utc))

@@ -269,12 +269,47 @@ def receipt(revision):
     except ResourceNotFound:return None
 
 
+def recover_interrupted(now):
+    """Resolve orphaned sends without resending, even when the original report has expired."""
+    from .research_jobs import database
+    threshold = now - timedelta(seconds=45)
+    with database() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT resource_key FROM msr_v1_resource WHERE id IN "
+            "(SELECT MAX(id) FROM msr_v1_resource WHERE resource_key LIKE %s GROUP BY resource_key) "
+            "AND first_seen_at_utc<=%s AND JSON_UNQUOTE(JSON_EXTRACT(payload_json,'$.status'))='sending'",
+            (PREFIX+'%',threshold.astimezone(timezone.utc).replace(tzinfo=None)))
+        keys = [row[0] for row in cur.fetchall()]
+    for key in keys:
+        # Never interrupt an active HTTP request, even one taking longer than expected.
+        with database() as conn, conn.cursor() as cur:
+            cur.execute("SELECT GET_LOCK(SHA2(CONCAT(DATABASE(),':push:',%s),256),0)",(key,))
+            if cur.fetchone()[0]!=1:continue
+            old = receipt(key.removeprefix(PREFIX))
+            if old and old.status=='sending' and old.at<=threshold:
+                unknown=old.model_copy(update={'status':'uncertain','detail':'interrupted'})
+                read_resource(key,lambda:unknown.model_dump(mode='json'),Delivery,0)
+
+
 def stale(report,now):
-    limit=timedelta(minutes=15) if report.snapshot.period=='alert' else MAX_AGE
-    return not (report.snapshot.cutoff<=report.created_at<=now and now-report.snapshot.cutoff<limit)
+    snap=report.snapshot
+    limit=timedelta(minutes=15) if snap.period=='alert' else MAX_AGE
+    if not (snap.cutoff<=report.created_at<=now and now-snap.cutoff<limit):
+        return True
+    return _phase_ended(snap, now)
 
 
-def push(revision=None,dry_run=False):
+def _phase_ended(snap,now):
+    if snap.period not in ('pre','mid','late'):return False
+    from .ratings import calendar
+    cal=calendar()
+    day=snap.cutoff.astimezone(NY).date()
+    if not cal.is_session(day):return True
+    boundary=cal.session_open(day) if snap.period=='pre' else cal.session_close(day)
+    return now>=boundary
+
+
+def push(revision=None,dry_run=False,*,automatic=False):
     from .sector_digest import read
     rid,report=read(revision)
     bot,configuration=local_bot()
@@ -289,11 +324,13 @@ def push(revision=None,dry_run=False):
         return dict(revision=rid,dry_run=True,configuration=configuration,payload=payload,
                     expired=stale(report,datetime.now(timezone.utc)),receipt=receipt(rid))
     if configuration!='ready':raise ValueError('飞书机器人未配置或配置无效，请在本机检查私有配置')
-    return deliver(rid,report,bot,payload)
+    return deliver(rid,report,bot,payload,automatic=automatic)
 
 
-def deliver(rid,report,bot,payload):
-    return deliver_once(rid,bot,payload,lambda now:stale(report,now))
+def deliver(rid,report,bot,payload,*,automatic=False):
+    snap=report.snapshot
+    slot=(snap.cutoff.astimezone(NY).date(),snap.period) if snap.period in ('pre','mid','late','close','weekly') else None
+    return deliver_once(rid,bot,payload,lambda now:stale(report,now),slot=slot,retry_rejected=not automatic)
 
 
 def question_key(app, message_id):
@@ -301,7 +338,21 @@ def question_key(app, message_id):
     return 'question:'+digest([app.identity(),message_id])
 
 
-def deliver_once(rid,bot,payload,expired,*,reply_to=None):
+def _slot_conflict(rid,slot,now):
+    """A second result for one scheduled slot is not a second permission to send."""
+    from .sector_schedule import scheduled_revisions
+    day,period=slot
+    if now.astimezone(NY).date()!=day:
+        return 'expired'
+    for other,_ in scheduled_revisions((period,),now):
+        if other==rid:continue
+        prior=receipt(other)
+        if prior and prior.status in ('sent','sending','uncertain'):
+            return 'slot_already_sent' if prior.status=='sent' else 'slot_unconfirmed'
+    return None
+
+
+def deliver_once(rid,bot,payload,expired,*,reply_to=None,slot=None,retry_rejected=False):
     """One locked receipt for both routes. A group reply stays in its original chat."""
     from .research_jobs import database
     from .research_v4 import digest
@@ -315,32 +366,49 @@ def deliver_once(rid,bot,payload,expired,*,reply_to=None):
     # Per-report receipt commits before network I/O, so crashes cannot silently duplicate a card.
     with database() as conn,conn.cursor() as cur:
         conn.autocommit(True)
-        cur.execute("SELECT GET_LOCK(SHA2(CONCAT(DATABASE(),':push:',%s),256),12)",(key,))
-        if cur.fetchone()[0]!=1:raise ResourceUnavailable('飞书推送处理中，请查询原回执')
+        locks=[key] if not slot else [f'{PREFIX}slot:{slot[0]}:{slot[1]}',key]
+        for lock in locks:
+            cur.execute("SELECT GET_LOCK(SHA2(CONCAT(DATABASE(),':push:',%s),256),12)",(lock,))
+            if cur.fetchone()[0]!=1:raise ResourceUnavailable('飞书推送处理中，请查询原回执')
         old=receipt(identity)
         now=datetime.now(timezone.utc)
         if old:
             if old.status=='sending':
                 return save(old.model_copy(update={'status':'uncertain','detail':'interrupted'}))
-            if (old.status in ('sent','uncertain') or (old.retry_at and now<old.retry_at)
-                    or (reply_to and old.status!='retry_wait')):
+            if (old.status in ('sent','uncertain') or old.detail in ('slot_already_sent','slot_unconfirmed')
+                    or (old.retry_at and now<old.retry_at)
+                    or (old.status!='retry_wait' and not retry_rejected)):
                 return old.model_dump(mode='json')
         if expired(now):
             raise ResourceUnavailable('简报已超出推送窗口，请重新生成')
         sending=Delivery(revision=rid,status='sending',at=now,attempt=old.attempt+1 if old else 1,
                          detail='pending',payload_hash=digest(payload),channel='app' if reply_to else 'webhook')
+        if slot:
+            conflict=_slot_conflict(rid,slot,now)
+            if conflict:
+                return save(sending.model_copy(update={'status':'blocked','detail':conflict}))
         save(sending)
+        now=datetime.now(timezone.utc)
+        if expired(now):
+            return save(sending.model_copy(update={'status':'blocked','detail':'expired','at':now}))
         if reply_to:
-            status,detail=bot.app.send(payload,key,reply_to=reply_to)
+            status,detail=bot.app.send(payload,key,reply_to=reply_to,expired=expired)
         else:
             status,detail=transmit(bot,payload,now)
             if status in ('rejected','retry_wait') and bot.app and not expired(datetime.now(timezone.utc)):
                 sending=sending.model_copy(update={'channel':'app','webhook_failure':detail})
                 save(sending)
-                status,detail=bot.app.send(payload,key)
+                retry_webhook=status=='retry_wait'
+                status,detail=bot.app.send(payload,key,expired=expired)
+                if retry_webhook and status=='rejected':
+                    # A permanent app rejection does not make a transient webhook failure permanent.
+                    status='retry_wait'
         retry=None
+        finished=datetime.now(timezone.utc)
         if status=='retry_wait':
+            due=finished+timedelta(seconds=60*sending.attempt)
             if sending.attempt>=3:status='rejected'
-            else:retry=now+timedelta(seconds=60*sending.attempt)
-        return save(sending.model_copy(update=dict(status=status,at=datetime.now(timezone.utc),
+            elif expired(due):status,detail='blocked','retry_after_expiry'
+            else:retry=due
+        return save(sending.model_copy(update=dict(status=status,at=finished,
                                                   detail=detail,retry_at=retry)))

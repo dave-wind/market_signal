@@ -318,7 +318,12 @@ def publish(task,progress):
     def generate():
         progress('snapshot',20,'冻结美股、行业与新闻证据')
         name=INPUT+identity(task)
-        raw=read_resource(name,lambda:freeze(cfg,task).model_dump(mode='json'),Snapshot,None,lock_seconds=120)
+        # If a scheduled retry outlives its input, collect a new version with its actual cutoff.
+        refreshable=task.period in ('pre','mid','late','close','weekly')
+        def expires(row):
+            return datetime.fromisoformat(row['cutoff'])+timedelta(minutes=10)
+        raw=read_resource(name,lambda:freeze(cfg,task).model_dump(mode='json'),Snapshot,None,
+                          valid_until=expires if refreshable else None,lock_seconds=120)
         revision,_,_=committed_resource(name,Snapshot)
         snapshot=Snapshot.model_validate(raw)
         live()

@@ -1,6 +1,7 @@
 """Bounded Feishu application API. Credentials and messages stay out of logs."""
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import logging
@@ -84,9 +85,11 @@ class App:
                 _token_cache = key, now + ttl - 90, token
             return token
 
-    def request(self, client, path, *, params=None, body=None, image=None):
+    def request(self, client, path, *, params=None, body=None, image=None, expired=None):
         global _token_cache
         headers = {'Authorization': 'Bearer ' + self.token(client)}
+        if expired and expired(datetime.now(timezone.utc)):
+            raise AppError('expired', 'blocked')
         try:
             if image is not None:
                 response = client.post(
@@ -109,7 +112,7 @@ class App:
             raise AppError('app_transport_unknown', 'uncertain') from None
         if response.status_code == 429:
             raise AppError('app_rate_limit', 'retry_wait')
-        if response.status_code == 408 or response.status_code >= 500:
+        if 300 <= response.status_code < 400 or response.status_code == 408 or response.status_code >= 500:
             raise AppError('app_upstream_unknown', 'uncertain')
         try:
             result = response.json()
@@ -170,7 +173,7 @@ class App:
             params['page_token'] = cursor
         raise AppError('app_history_incomplete')
 
-    def send(self, payload, key, *, reply_to=None):
+    def send(self, payload, key, *, reply_to=None, expired=None):
         """Use a stable Feishu idempotency key across retries of the same delivery."""
         path = '/im/v1/messages'
         uid = str(uuid5(NAMESPACE_URL, 'market-signal/' + self.identity() + '/' + key))
@@ -189,7 +192,7 @@ class App:
             body['receive_id'] = self.chat_id
         try:
             with httpx.Client(timeout=8, follow_redirects=False, trust_env=False) as client:
-                self.request(client, path, params=params, body=body)
+                self.request(client, path, params=params, body=body, expired=expired)
         except AppError as exc:
             return exc.status, exc.code
         return 'sent', 'ok'

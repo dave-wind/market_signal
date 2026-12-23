@@ -64,11 +64,20 @@
       }
     }
   }
-  function delivery(receipt){
+  function delivery(receipt,expired=false){
     if(!receipt)return '尚未发送';
+    const reason={slot_already_sent:'同一场次已有简报送达，已跳过这份',
+      slot_unconfirmed:'同一场次的送达情况待核实，暂停补发',expired:'已过发送时间',
+      interrupted:'发送过程中断，请先核对群消息',retry_after_expiry:'下次重试将超过发送时间，已停止'};
     const route=receipt.channel==='app'?' · 应用机器人补发':'';
-    return (statuses[receipt.status]||receipt.status)+route+' · '+bj(receipt.at)+(receipt.detail==='ok'?'':' · '+receipt.detail);
+    const retry=receipt.status==='retry_wait';
+    const status=retry&&expired?'已过发送时间，停止重试':statuses[receipt.status]||receipt.status;
+    const next=retry&&!expired&&receipt.retry_at?' · 下次尝试 '+bj(receipt.retry_at):'';
+    return status+route+' · '+bj(receipt.at)+next+(receipt.detail==='ok'?'':' · '+(reason[receipt.detail]||receipt.detail));
   }
+  const cannotSend=r=>['sent','uncertain','sending'].includes(r?.status)||
+    ['slot_already_sent','slot_unconfirmed','expired','retry_after_expiry'].includes(r?.detail)||
+    (r?.status==='retry_wait'&&Date.parse(r.retry_at)>Date.now());
   async function view(ctx){
     ctx.setTitle('板块情报','研判 / 美股与主题情报');
     document.getElementById('page-description').textContent='跟踪美股大盘、行业分化与主题催化，预览和推送同一份冻结简报。';
@@ -117,15 +126,15 @@
           try{
             const response=await api('/v1/research/feishu/push',{method:'POST',body:{revision:saved.revision}});
             note.textContent=delivery(response);
-            send.disabled=['sent','uncertain','sending'].includes(response.status);
+            send.disabled=cannotSend(response);
             if(response.status==='sent')send.textContent='已推送';
           }catch(e){note.textContent=e.message;send.disabled=false;}
         },'button');
-        send.disabled=p.expired||p.configuration!=='ready'||['sent','sending','uncertain'].includes(p.receipt?.status);
+        send.disabled=p.expired||p.configuration!=='ready'||cannotSend(p.receipt);
         if(p.receipt?.status==='sent')send.textContent='已推送';
         else if(p.expired)send.textContent='已过推送窗口';
         bar.append(send);draw(main,p.payload,ctx);
-        const note=put(main,'p',delivery(p.receipt)+'　·　时间为北京时区','hint');
+        const note=put(main,'p',delivery(p.receipt,p.expired)+'　·　时间为北京时区','hint');
         note.setAttribute('role','status');
         const ref=details(main,'这份简报用了哪些消息 · #'+saved.revision);
         const cited=new Set(r.analysis.views.flatMap(x=>x.news_ids));

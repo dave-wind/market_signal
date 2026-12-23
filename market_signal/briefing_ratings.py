@@ -58,6 +58,8 @@ class Panel(Contract):
     # None preserves the exact renderer of already issued cards. [] is a new card
     # for which there is no suitable history.
     trend: list[Edition] | None = None
+    # Independent of the chart's seven-publication horizon. None for legacy snapshots.
+    scheduled_ready: bool | None = None
 
 
 def _last_delivery(period, cutoff):
@@ -166,7 +168,11 @@ def freeze(period, cutoff, industries):
     gaps = []
     universe = [('sector', k, v['name']) for k, v in industries.items()]
     try:
-        universe.extend(('stock', x.symbol, x.name) for x in watchlist.list_followed())
+        seen = set(industries)
+        for x in watchlist.list_followed():
+            if x.symbol not in seen:
+                universe.append(('stock', x.symbol, x.name))
+                seen.add(x.symbol)
     except ResourceUnavailable:
         gaps.append('关注名单暂不可用')
     symbols = sorted({s for _, s, _ in universe})
@@ -189,7 +195,13 @@ def freeze(period, cutoff, industries):
         Change(symbol=s, name=name, group=kind, current=current.get(s), previous=previous.get(s))
         for kind, s, name in universe
     ]
-    return with_trend(Panel(model_version=ratings.VERSION, baseline=label, rows=rows, gaps=gaps), cutoff)
+    panel = with_trend(Panel(model_version=ratings.VERSION, baseline=label, rows=rows, gaps=gaps), cutoff)
+    if period in ('pre', 'close'):
+        try:
+            panel.scheduled_ready = edition_ready(period, cutoff)
+        except (ResourceUnavailable, ValueError, OSError):
+            panel.gaps.append('同场评级状态暂时无法核对')
+    return panel
 
 
 def _change(row):
@@ -378,10 +390,11 @@ def trend_sections(snapshot):
     editions = [e for e in panel.trend if e.available_at <= snapshot.cutoff]
     latest = editions[-1] if editions else None
     day = snapshot.cutoff.astimezone(NY).date()
-    waiting = snapshot.period in ('pre', 'close') and not any(
+    ready = panel.scheduled_ready if panel.scheduled_ready is not None else any(
         e.slot == snapshot.period and e.available_at.astimezone(NY).date() == day for e in editions
     )
-    if waiting and '历史评级暂不可用' not in panel.gaps:
+    waiting = snapshot.period in ('pre', 'close') and not ready
+    if waiting and (panel.scheduled_ready is False or not {'历史评级暂不可用','同场评级状态暂时无法核对'}.intersection(panel.gaps)):
         label(
             '**'
             + ('收盘' if snapshot.period == 'close' else '盘前')
