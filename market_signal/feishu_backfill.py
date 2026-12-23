@@ -1,4 +1,4 @@
-"""Explicit Dave commands only. Never send chat text or a live quote to the replay model."""
+"""Dave commands and same-day completion cards for frozen historical research."""
 
 import re
 from datetime import UTC, date, datetime, timedelta
@@ -176,21 +176,74 @@ def handle(text, bot, now):
                 if row['state'] in ('available', 'failed'):
                     row['job'] = backfill.enqueue(data['day'], row['period'], retry=True)
         payload = summary(data['day'], rows, bot.keyword)
-        if start and any(x['job'] and x['job'].status in jobs.ACTIVE for x in rows):
-            ids = [x['job'].id for x in rows if x['job']]
+        pending = [row['job'] for row in rows if row['job'] and row['job'].status in jobs.ACTIVE]
+        # The scheduled outbox owns automatic jobs, even if the user asks about them.
+        ids = [j.id for j in pending if not j.task.automatic]
+        if start and ids:
             notice = Notice(requested_at=datetime.now(UTC), job_ids=ids)
             key = NOTICE + bot.app.identity() + '/' + sha256(''.join(ids).encode()).hexdigest()
             read_resource(key, lambda: notice.model_dump(mode='json'), Notice, None)
+        if start and pending:
             payload['card']['elements'].extend(
-                card('', ['任务结束后会在本群发送一份补录汇总。'])['card']['elements']
+                card('', ['仅在原包冻结的北京时间当天通知补录成功。跨日只存档，可随时查看补录。'])[
+                    'card'
+                ]['elements']
             )
         return payload
     except ValueError as exc:
         return card('Dave 历史补录', [str(exc)[:100], *HELP], bot.keyword)
 
 
-def flush(bot):
+def _notify_today(rid, bot, batch, now):
+    """Check both completion and actual send time, including retries and app fallback."""
+    today = now.astimezone(push.BJ).date()
+    rows = []
+    for job in batch:
+        if job.status != 'succeeded':
+            continue
+        report = backfill.result(job)
+        if not (
+            report.frozen_at.astimezone(push.BJ).date() == today
+            and report.frozen_at <= report.generated_at <= job.finished_at <= now
+        ):
+            continue
+        if job.task.automatic and backfill.source_state(job.task) != 'available':
+            continue
+        rows.append({'label': backfill.SLOTS[job.task.period], 'job': job, 'report': report})
+    if not rows:
+        return
+    payload = summary(rows[0]['job'].task.day, rows, bot.keyword)
+    push.deliver_once(rid, bot, payload, lambda at: at.astimezone(push.BJ).date() != today)
+
+
+def flush_automatic(cfg, now):
+    """The committed result itself is a durable outbox entry, even after a restart."""
+    if not cfg.enabled or not cfg.auto_push:
+        return
+    bot, configured = push.local_bot()
+    if configured != 'ready':
+        return
+    midnight = now.astimezone(push.BJ).replace(hour=0, minute=0, second=0, microsecond=0)
+    with jobs.database() as conn, conn.cursor() as cur:
+        cur.execute(
+            'SELECT job_id,result_revision FROM msr_v1_analysis_job WHERE model_version=%s '
+            "AND status='succeeded' AND finished_at>=%s "
+            "AND JSON_UNQUOTE(JSON_EXTRACT(task_json,'$.automatic'))='true' ORDER BY finished_at",
+            (backfill.VERSION, midnight.astimezone(UTC).replace(tzinfo=None)),
+        )
+        entries = cur.fetchall()
+    for job_id, rid in entries:
+        receipt = push.receipt(rid)
+        if receipt and (receipt.status != 'retry_wait' or (receipt.retry_at and receipt.retry_at > now)):
+            continue
+        job = jobs.get_job(job_id)
+        if isinstance(job.task, backfill.Task) and job.task.automatic and job.result_revision == rid:
+            _notify_today(rid, bot, [job], now)
+
+
+def flush(bot, now=None):
     """Resumable group-only notifications. Web requests alone never produce messages."""
+    now = now or datetime.now(UTC)
     prefix = NOTICE + bot.app.identity() + '/'
     with jobs.database() as conn, conn.cursor() as cur:
         cur.execute(
@@ -209,8 +262,4 @@ def flush(bot):
             isinstance(j.task, backfill.Task) and j.status in jobs.TERMINAL for j in batch
         ):
             continue
-        day = batch[0].task.day
-        rows = [{'label': backfill.SLOTS[j.task.period], 'job': j} for j in batch]
-        payload = summary(day, rows, bot.keyword)
-        deadline = notice.requested_at + timedelta(days=1)
-        push.deliver_once(rid, bot, payload, lambda now, until=deadline: now >= until)
+        _notify_today(rid, bot, [j for j in batch if not j.task.automatic], now)

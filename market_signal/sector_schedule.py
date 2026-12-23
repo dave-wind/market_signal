@@ -152,6 +152,7 @@ def collect_loop(stop):
 
 
 def _collect(stop,pool,agriculture):
+    from .feishu_backfill import flush_automatic
     scan_at=0.0
     agriculture_at=0.0
     pending=None
@@ -170,7 +171,8 @@ def _collect(stop,pool,agriculture):
                     scan_at=monotonic()+cfg.scan_seconds
                     try:news.refresh(cfg)
                     except Exception as exc:log.warning('Sector poll postponed (%s)',type(exc).__name__)
-                for name,action in (('scheduled',admit_time),('alert',alert),('outbox',reconcile),('reviews',review_alerts)):
+                for name,action in (('scheduled',admit_time),('alert',alert),('outbox',reconcile),
+                                    ('reviews',review_alerts),('backfills',flush_automatic)):
                     try:action(cfg,datetime.now(timezone.utc))
                     except Exception as exc:log.warning('Sector %s deferred (%s)',name,type(exc).__name__)
         except Exception as exc:log.warning('Sector clock unavailable (%s)',type(exc).__name__)

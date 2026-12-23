@@ -72,6 +72,98 @@ def example():
 
 
 class BackfillTest(TestCase):
+    def test_tick_keeps_activation_across_restarts_and_skips_the_open_live_window(self):
+        started = STAMP - timedelta(days=42)
+        with (
+            patch.object(back, 'automatic_enabled', return_value=True) as enabled,
+            patch.object(
+                back, 'read_resource', return_value={'started_at': started.isoformat()}
+            ) as marker,
+            patch.object(
+                back, '_outstanding', return_value=[(DAY, 'close'), (DAY, 'pre'), (DAY, 'query')]
+            ) as due,
+            patch.object(back, 'enqueue', return_value='admitted') as enqueue,
+        ):
+            self.assertEqual(back.tick(STAMP), 'admitted')
+            due.assert_called_once_with(started)
+            self.assertIsNone(marker.call_args.args[3])
+            enqueue.assert_called_once_with(DAY, 'pre', automatic=True)
+            enqueue.reset_mock()
+            back.tick(STAMP + timedelta(days=2))
+            enqueue.assert_called_once_with(DAY, 'close', automatic=True)
+            enabled.return_value = False
+            self.assertIsNone(back.tick(STAMP))
+            self.assertEqual(marker.call_count, 2)
+
+    def test_automatic_and_manual_requests_share_one_immutable_slot_key(self):
+        row = dict(period='close', state='available', task=SPEC, job=None)
+        with (
+            patch.object(back, 'board', return_value={'items': [row]}),
+            patch.object(analysis_control, 'require_codex'),
+            patch.object(analysis_control, 'settings', return_value=NS(codex_thread=True)),
+            patch.object(jobs, '_admit') as admit,
+        ):
+            back.enqueue(DAY, 'close')
+            back.enqueue(DAY, 'close', automatic=True)
+            manual, auto = admit.call_args_list
+            self.assertEqual(manual.args, auto.args)
+            self.assertFalse(manual.kwargs['task'].automatic)
+            self.assertTrue(auto.kwargs['task'].automatic)
+            self.assertEqual(back.key(auto.kwargs['task']), back.key(SPEC))
+            for state in ('pending', 'published', 'missing'):
+                row['state'] = state
+                self.assertIsNone(back.enqueue(DAY, 'close', automatic=True))
+            self.assertEqual(admit.call_count, 2)
+
+    def test_recheck_before_resuming_and_stop_on_validation_failure(self):
+        spec = SPEC.model_copy(update={'automatic': True})
+        claim = jobs.Claim(
+            job=job(task=spec, model_version=back.VERSION, status='running', attempt=5), token='x'
+        )
+        with (
+            patch.object(analysis_control, 'require_codex'),
+            patch.object(back, 'source_state', return_value='pending') as state,
+            patch.object(back, 'original', return_value=(NS(created_at=STAMP, evidence={}), [])) as load,
+            patch.object(back, 'audit'),
+            patch.object(back, 'read_resource') as read,
+            patch.object(jobs, 'progress'),
+            patch.object(jobs, 'fail') as fail,
+        ):
+            back.execute(claim)
+            self.assertEqual(fail.call_args.args[1], 'backfill_pending')
+            state.return_value = 'published'
+            back.execute(claim)
+            self.assertEqual(fail.call_args.args[1], 'backfill_covered')
+            load.assert_not_called()
+            state.return_value = 'available'
+            read.side_effect = back.codex_experiment.CodexConnectionError('timeout')
+            back.execute(claim)
+            self.assertEqual(fail.call_args.args[1], 'backfill_offline')
+            self.assertTrue(fail.call_args.kwargs['retryable'])
+            read.side_effect = back.InvalidOutput()
+            back.execute(claim)
+            self.assertEqual(fail.call_args.args[1], 'backfill_output')
+            self.assertFalse(fail.call_args.kwargs.get('retryable'))
+
+    def test_persistent_backoff_is_limited_to_automatic_transient_failures(self):
+        config = jobs.JobSettings()
+
+        def failure(n, code='backfill_offline', automatic=True, retry=True):
+            spec = SPEC.model_copy(update={'automatic': automatic})
+            work = job(task=spec, attempt=n, max_attempts=max(n + 1, 3) if automatic else 3)
+            with patch.object(jobs, 'database') as db:
+                jobs.fail(jobs.Claim(job=work, token='x'), code, 'reason', retryable=retry, config=config)
+                cur = db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+                args = cur.execute.call_args.args[1]
+                return args[0], args[6]
+
+        for attempt, seconds in ((1, 60), (2, 120), (3, 300), (4, 600), (5, 900), (100, 900)):
+            self.assertEqual(failure(attempt), ('retry_wait', seconds))
+        self.assertEqual(failure(3, automatic=False)[0], 'failed')
+        self.assertEqual(failure(3, 'backfill_unavailable')[0], 'failed')
+        self.assertEqual(failure(4, 'backfill_input', retry=False)[0], 'failed')
+        self.assertEqual(failure(12, 'worker_shutdown')[0], 'retry_wait')
+
     def test_select_only_first_expired_packet_and_wait_for_live(self):
         later = expired(
             id='b' * 32,

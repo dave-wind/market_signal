@@ -229,6 +229,8 @@ def admit_scheduled(now=None):
     attempt('Daily rating',lambda:rating_schedule.tick(now))
     from .manual_analysis import expire
     attempt('Manual handoff',expire)
+    from . import rating_backfill
+    attempt('Automatic backfill',lambda:rating_backfill.tick(now))
     attempt('Release linkage',lambda:release_linkage.tick(now))
     attempt('Daily validation',lambda:jobs.enqueue_validation(day))
     from . import paper_ledger

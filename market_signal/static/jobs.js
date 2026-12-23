@@ -37,7 +37,10 @@
       const progress=put(host,'progress');progress.max=100;progress.value=job.progress;progress.setAttribute('aria-label','研判执行阶段');
       if(!online)put(host,'p','执行器心跳暂缺，任务已保存在数据库，正在等待恢复。','job-warning');
     }
-    put(host,'small','任务 '+job.id.slice(0,8)+' · 第 '+job.attempt+'/'+job.max_attempts+' 次 · '+when(job.updated_at),'job-meta');
+    const automatic=job.task?.kind==='rating-backfill'&&job.task.automatic;
+    const attempts=automatic?'自动补录 · 已尝试 '+job.attempt+' 次':'第 '+job.attempt+'/'+job.max_attempts+' 次';
+    put(host,'small','任务 '+job.id.slice(0,8)+' · '+attempts+' · '+when(job.updated_at),'job-meta');
+    if(automatic&&job.status==='retry_wait')put(host,'p','下次尝试 '+when(job.next_attempt_at),'hint');
     if(job.error_message&&(job.status==='failed'||job.status==='retry_wait'))put(host,'p',job.error_message,'job-error');
     if(!job.task&&job.scope==='market'&&job.error_code==='manual_expired')
       host.append(link('查看历史补录 →','/history?mode=backfill&date='+job.request_day,'text-link'));

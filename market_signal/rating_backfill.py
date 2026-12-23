@@ -19,6 +19,7 @@ from .resource_store import (
 )
 
 VERSION = 'rating-backfill/1.0'
+ACTIVATION = 'rating-backfill-auto/1.0:activation'
 SLOTS = {'pre': '盘前', 'query': '按需', 'close': '收盘'}
 INSTRUCTIONS = (
     '这是超时后的历史补研，只看下列原始冻结包。站在 evidence.as_of 时点判断，禁止引用后续事实、工具、记忆或网络。'
@@ -28,12 +29,21 @@ INSTRUCTIONS = (
 )
 
 
+class Activation(Contract):
+    started_at: AwareDatetime
+
+
+class InvalidOutput(ResourceUnavailable):
+    """The model answered twice but did not satisfy the frozen contract."""
+
+
 class Task(Contract):
     kind: Literal['rating-backfill'] = 'rating-backfill'
     day: date
     period: ratings.Slot
     source_job_id: str = Field(pattern='^[a-f0-9]{32}$')
     source_revision: int = Field(gt=0)
+    automatic: bool = False
 
 
 class Audit(Contract):
@@ -107,13 +117,15 @@ def board(day=None, *, reports=True):
         raise jobs.JobWindowExpired('请选择已到达的纽约日期。')
     version = analysis_control.version('codex')
     with jobs.database() as conn, conn.cursor(DictCursor) as cur:
-        cur.execute(
-            'SELECT DISTINCT request_day FROM msr_v1_analysis_job WHERE symbol=%s AND model_version=%s '
-            "AND task_json IS NULL AND status='failed' AND error_code='manual_expired' "
-            'AND result_revision IS NOT NULL ORDER BY request_day DESC LIMIT 30',
-            (ratings.MARKET, version),
-        )
-        recent = [row['request_day'] for row in cur.fetchall()]
+        recent = []
+        if reports or day is None:
+            cur.execute(
+                'SELECT DISTINCT request_day FROM msr_v1_analysis_job WHERE symbol=%s AND model_version=%s '
+                "AND task_json IS NULL AND status='failed' AND error_code='manual_expired' "
+                'AND result_revision IS NOT NULL ORDER BY request_day DESC LIMIT 30',
+                (ratings.MARKET, version),
+            )
+            recent = [row['request_day'] for row in cur.fetchall()]
         if day is None:
             day = recent[0] if recent else research_validation.latest_closed(now)
         cur.execute(
@@ -140,12 +152,13 @@ def board(day=None, *, reports=True):
             saved[job.task.period] = job
     items = []
     for period, label in SLOTS.items():
-        state, task = _choose(day, period, originals, published, now)
+        source_state, task = _choose(day, period, originals, published, now)
+        state = source_state
         job = saved.get(period)
         report = None
         if job:
             task = job.task
-            state = job.status
+            state = source_state if job.status == 'failed' and source_state != 'available' else job.status
             if reports and state == 'succeeded':
                 report = result(job)
         items.append(
@@ -153,6 +166,7 @@ def board(day=None, *, reports=True):
                 'period': period,
                 'label': label,
                 'state': state,
+                'source_state': source_state,
                 'source_revision': task.source_revision if task else None,
                 'task': task,
                 'job': job,
@@ -160,32 +174,102 @@ def board(day=None, *, reports=True):
                 'verification': verification(report) if report else None,
             }
         )
-    return {'day': day, 'recent': recent, 'items': items}
+    data = {'day': day, 'recent': recent, 'items': items}
+    if reports and automatic_enabled():
+        try:
+            data['automatic_since'] = committed_resource(ACTIVATION, Activation)[2]['started_at']
+        except ResourceNotFound:
+            data['automatic_since'] = None
+    return data
 
 
-def enqueue(day, period, *, retry=False):
+def automatic_enabled():
+    cfg = analysis_control.settings()
+    return (
+        cfg.mode == 'codex'
+        and bool(cfg.codex_thread)
+        and ratings.VERSION == analysis_control.version('codex')
+    )
+
+
+def source_state(spec):
+    """A live retry may have finished while the historical worker was offline."""
+    rows = board(spec.day, reports=False)['items']
+    return next(x['source_state'] for x in rows if x['period'] == spec.period)
+
+
+def enqueue(day, period, *, retry=False, automatic=False):
     from . import research_jobs as jobs
 
     row = next(x for x in board(day, reports=False)['items'] if x['period'] == period)
     old = row['job']
     if old and (old.status != 'failed' or not retry):
         return old
-    if not old and row['state'] != 'available':
+    source = row.get('source_state', row['state'])
+    if source != 'available':
+        if automatic:
+            return None
         raise ValueError(
             {
                 'published': '该场次已有正式研判。',
                 'pending': '原任务或正式窗口尚未结束。',
                 'missing': '未找到可补录的超时冻结包。',
-            }[row['state']]
+            }[source]
         )
     analysis_control.require_codex()
     if not analysis_control.settings().codex_thread:
         raise ValueError('请先绑定本机 Codex。')
-    spec = row['task']
+    spec = row['task'].model_copy(update={'automatic': automatic})
     request_key = sha256(f'{VERSION}/{day}/{period}'.encode()).hexdigest()
     return jobs._admit(
         ratings.MARKET, 'query', VERSION, request_key, task=spec, retry_of=old.id if old else None
     )
+
+
+def _outstanding(since):
+    """Only genuinely frozen expirations since activation, including after a long restart."""
+    from . import research_jobs as jobs
+    from .manual_analysis import PREFIX
+
+    with jobs.database() as conn, conn.cursor() as cur:
+        cur.execute(
+            'SELECT DISTINCT j.request_day,j.slot FROM msr_v1_analysis_job j '
+            'JOIN msr_v1_resource r ON r.id=j.result_revision AND r.resource_key=j.result_key '
+            'WHERE j.symbol=%s AND j.model_version=%s AND j.task_json IS NULL '
+            "AND j.status='failed' AND j.error_code='manual_expired' AND j.finished_at>=%s "
+            'AND j.result_key=CONCAT(%s,j.job_id) '
+            'AND r.first_seen_at_utc<=UTC_TIMESTAMP(6)-INTERVAL 15 MINUTE '
+            'AND NOT EXISTS (SELECT 1 FROM msr_v1_analysis_job b '
+            "WHERE b.request_key=SHA2(CONCAT(%s,'/',j.request_day,'/',j.slot),256)) "
+            'AND NOT EXISTS (SELECT 1 FROM msr_v1_analysis_job live '
+            'WHERE live.symbol=j.symbol AND live.model_version=j.model_version AND live.task_json IS NULL '
+            "AND live.request_day=j.request_day AND live.slot=j.slot AND live.status<>'failed') "
+            'ORDER BY j.request_day DESC,j.slot',
+            (
+                ratings.MARKET,
+                analysis_control.version('codex'),
+                since.astimezone(UTC).replace(tzinfo=None),
+                PREFIX,
+                VERSION,
+            ),
+        )
+        return cur.fetchall()
+
+
+def tick(now):
+    """Admit at most one new slot per tick. Existing attempts are owned by the durable queue."""
+    if not automatic_enabled():
+        return
+    activation = read_resource(
+        ACTIVATION, lambda: Activation(started_at=now).model_dump(mode='json'), Activation, None
+    )
+    since = Activation.model_validate(activation).started_at
+    for day, period in _outstanding(since):
+        if day == now.astimezone(NY).date() and ratings.scheduled_slot(now) == period:
+            continue
+        job = enqueue(day, period, automatic=True)
+        if job:
+            return job
 
 
 def original(spec):
@@ -428,7 +512,7 @@ def _ask(req, model):
             ).model_dump(mode='json')
         except ValueError:
             if attempt:
-                raise ResourceUnavailable('补录输出未通过校验。') from None
+                raise InvalidOutput('补录输出未通过校验。') from None
             prompt += '\n请重新生成纯JSON，严格检查每批标的、引用和字数。只用原包允许的编号。'
 
 
@@ -510,6 +594,14 @@ def execute(claim):
         jobs.progress(claim, *args)
 
     progress('prices', 7, '核对原始冻结批次、日线与复权版本')
+    if spec.automatic:
+        state = source_state(spec)
+        if state == 'pending':
+            jobs.fail(claim, 'backfill_pending', '原研判仍在执行，稍后重新核对。', retryable=True)
+            return
+        if state == 'published':
+            jobs.fail(claim, 'backfill_covered', '同场已有正式研判，停止补录。')
+            return
     try:
         h, requests = original(spec)
         quality = audit(h.evidence, h.created_at)
@@ -521,6 +613,12 @@ def execute(claim):
         rid, _, _ = committed_resource(key(spec), Report)
         result(claim.job.model_copy(update={'result_key': key(spec), 'result_revision': rid}))
         jobs.succeed(claim, key(spec), rid)
+    except InvalidOutput:
+        jobs.fail(claim, 'backfill_output', '两次补录输出均未通过原契约校验，已停止。')
+    except codex_experiment.CodexConnectionError:
+        jobs.fail(
+            claim, 'backfill_offline', 'Codex 连接中断或超时，已保留通过校验的批次。', retryable=True
+        )
     except ResourceUnavailable:
         jobs.fail(
             claim,

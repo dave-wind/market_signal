@@ -26,7 +26,7 @@ def line(status):
         audit=NS(through=DAY, checked=21, sessions=64, gaps=['宏观暂缺'], review=[]),
         cards=[NS(id='US_MARKET', grade=3, name='市场'), NS(id='XLK.US', grade=4, name='信息技术')],
     )
-    job = NS(id='b' * 32, status=status, progress=30, result_revision=21, task=TASK)
+    job = NS(id='b' * 32, status=status, progress=30, result_revision=21, task=TASK, finished_at=NOW)
     return {
         'period': 'close',
         'state': status,
@@ -141,13 +141,78 @@ class FeishuBackfillTest(TestCase):
             db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value.fetchall.return_value = [
                 (42, key)
             ]
-            fb.flush(BOT)
+            fb.flush(BOT, NOW)
             deliver.assert_not_called()
             job.status = 'succeeded'
-            fb.flush(BOT)
+            fb.flush(BOT, NOW)
             self.assertEqual(deliver.call_args.args[0], 42)
             self.assertIn('事后补研', str(deliver.call_args.args[2]))
             for status in ('sent', 'uncertain', 'rejected'):
                 receipt.return_value = NS(status=status)
-                fb.flush(BOT)
+                fb.flush(BOT, NOW)
             self.assertEqual(deliver.call_count, 1)
+
+    def test_auto_job_is_not_registered_again_by_a_manual_mention(self):
+        row = line('running')
+        row['job'].task = TASK.model_copy(update={'automatic': True})
+        with (
+            patch.object(fb.backfill, 'board', return_value={'day': DAY, 'items': [row]}),
+            patch.object(fb, 'read_resource') as save,
+            patch.object(fb.backfill, 'enqueue') as enqueue,
+        ):
+            self.assertIn('跨日只存档', str(fb.handle('补录 昨天 收盘', BOT, NOW)))
+            save.assert_not_called()
+            enqueue.assert_not_called()
+
+    def test_notification_uses_frozen_beijing_day_for_each_slot_and_rechecks_midnight(self):
+        close = line('succeeded')
+        pre = line('succeeded')
+        pre['job'].task = TASK.model_copy(update={'period': 'pre'})
+        pre['report'].frozen_at = NOW - timedelta(hours=9)
+        # Both sessions belong to Dec 22 NY. Beijing is already Dec 23 for the close.
+        midnight = datetime(2026, 12, 23, 16, tzinfo=UTC)
+        with (
+            patch.object(
+                fb.backfill, 'result', side_effect=lambda j: (pre if j is pre['job'] else close)['report']
+            ),
+            patch.object(fb.backfill, 'verification', return_value={'status': 'matched'}),
+            patch.object(push, 'deliver_once') as deliver,
+        ):
+            fb._notify_today(90, BOT, [pre['job'], close['job']], NOW)
+            self.assertNotIn('盘前', str(deliver.call_args.args[2]))
+            self.assertIn('收盘', str(deliver.call_args.args[2]))
+            expired = deliver.call_args.args[3]
+            self.assertFalse(expired(midnight - timedelta(microseconds=1)))
+            self.assertTrue(expired(midnight))
+            fb._notify_today(90, BOT, [close['job']], midnight)
+            close['job'].finished_at = close['report'].generated_at = midnight
+            fb._notify_today(90, BOT, [close['job']], midnight)
+            self.assertEqual(deliver.call_count, 1)
+
+    def test_outbox_resumes_successes_only_and_respects_receipts_and_push_settings(self):
+        row = line('succeeded')
+        j = row['job']
+        j.task = TASK.model_copy(update={'automatic': True})
+        cfg = NS(enabled=True, auto_push=True)
+        with (
+            patch.object(push, 'local_bot', return_value=(BOT, 'ready')),
+            patch.object(fb.jobs, 'database') as db,
+            patch.object(fb.jobs, 'get_job', return_value=j),
+            patch.object(push, 'receipt', return_value=None) as receipt,
+            patch.object(fb, '_notify_today') as send,
+        ):
+            cur = db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            cur.fetchall.return_value = [(j.id, j.result_revision)]
+            fb.flush_automatic(cfg, NOW)
+            send.assert_called_once_with(j.result_revision, BOT, [j], NOW)
+            self.assertEqual(cur.execute.call_args.args[1][1], datetime(2026, 12, 22, 16))
+            for status in ['sent', 'sending', 'uncertain', 'rejected', 'retry_wait']:
+                receipt.return_value = NS(status=status, retry_at=NOW + timedelta(seconds=10))
+                fb.flush_automatic(cfg, NOW)
+            receipt.return_value = None
+            j.task = TASK
+            fb.flush_automatic(cfg, NOW)
+            j.task = TASK.model_copy(update={'automatic': True})
+            cfg.auto_push = False
+            fb.flush_automatic(cfg, NOW)
+            self.assertEqual(send.call_count, 1)

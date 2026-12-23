@@ -12,6 +12,10 @@ from .analysis_control import settings
 from .resource_store import ResourceUnavailable
 
 
+class CodexConnectionError(ResourceUnavailable):
+    """The local session or its model transport did not complete the request."""
+
+
 async def _session(bound, model, instructions, packet, receipts):
     cli=shutil.which('codex')
     if not cli:raise ResourceUnavailable('本机未找到 Codex。')
@@ -31,7 +35,7 @@ async def _session(bound, model, instructions, packet, receipts):
             await proc.stdin.drain()
         async def receive():
             line=await proc.stdout.readline()
-            if not line:raise ResourceUnavailable('本机 Codex 连接已结束。')
+            if not line:raise CodexConnectionError('本机 Codex 连接已结束。')
             event=json.loads(line)
             if 'method' in event and 'id' in event:raise ResourceUnavailable('实验不接受外部工具或交互请求。')
             if event.get('method')=='model/rerouted':raise ResourceUnavailable('实验引擎已切换。')
@@ -46,7 +50,10 @@ async def _session(bound, model, instructions, packet, receipts):
             while True:
                 msg=await receive()
                 if msg.get('id')==sequence:
-                    if 'error' in msg:raise ResourceUnavailable('本机 Codex 未完成 '+method+'。')
+                    if 'error' in msg:
+                        if method in ('thread/start','turn/start'):
+                            raise CodexConnectionError('本机 Codex 未能启动模型请求。')
+                        raise ResourceUnavailable('本机 Codex 未完成 '+method+'。')
                     return msg['result']
         try:
             await rpc('initialize',{'clientInfo':{'name':'market-research','version':'1.0'},'capabilities':{'experimentalApi':True}})
@@ -79,7 +86,9 @@ async def _session(bound, model, instructions, packet, receipts):
                     item=data['item']
                     if item['type']=='agentMessage':answer=item['text']
                 if method=='turn/completed' and data['turn']['id']==turn:
-                    if data['turn']['status']!='completed' or not answer:
+                    if data['turn']['status']!='completed':
+                        raise CodexConnectionError('隔离实验请求中断。')
+                    if not answer:
                         raise ResourceUnavailable('隔离实验未返回完整答案。')
                     receipts.append({'model':model,'provider':'openai','thread_id':identity,'turn_id':turn,'ephemeral':True,
                         'effort':'medium','started_at':began,'elapsed_seconds':monotonic()-started,
@@ -97,7 +106,9 @@ def _run(model=None,instructions='',packet='',receipts=None):
     try:
         return asyncio.run(asyncio.wait_for(_session(str(cfg.codex_thread),model,instructions,packet,receipts),
                                             timeout=260 if model else 20))
-    except (TimeoutError,OSError,ValueError,KeyError) as exc:
+    except OSError as exc:
+        raise CodexConnectionError('本机 Codex 连接中断或超时（'+type(exc).__name__+'）。') from None
+    except (ValueError,KeyError) as exc:
         raise ResourceUnavailable('本机 Codex 实验连接或响应无效（'+type(exc).__name__+'）。') from None
 
 

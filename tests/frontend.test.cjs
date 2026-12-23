@@ -1427,7 +1427,7 @@ test('market shows Beijing session date rollover and same-session leaders, never
   assert.doesNotMatch(pinned.view(),/北京时间 · 美股四时段/);
 });
 
-test('historical backfill is opt-in, shows pinned prices, and does not navigate to a live rating',async()=>{
+test('historical backfill page is read-only until submission and shows only retrospective results',async()=>{
   const day='2026-12-22',url='/history?mode=backfill&date='+day,base='/v1/research/rating-backfills?day='+day;
   let state='available';
   const task={kind:'rating-backfill',day,period:'close',source_revision:123,source_job_id:'b'.repeat(32)};
@@ -1454,4 +1454,19 @@ test('historical backfill is opt-in, shows pinned prices, and does not navigate 
   for(const check of [/已补录/,/跨资产数据缺失/,/原始依据/,/验证条件/,/700 \/ 699/,/同日最新核验/])assert.match(app.view(),check);
   assert.equal(app.calls.filter(x=>x.method==='POST').length,1);
   assert.equal(app.context.location.pathname,'/history');
+});
+
+test('automatic backfill shows persistence and next attempt in Beijing time without a second submission',async()=>{
+  const day='2026-12-22',task={kind:'rating-backfill',day,period:'close',automatic:true};
+  const pending={...job('retry_wait'),task,next_attempt_at:'2026-12-23T08:07:03Z',message:'等待重试'};
+  const app=harness('/history?mode=backfill&date='+day,path=>{
+    if(path.startsWith('/v1/analysis-jobs?'))return {worker_online:true,jobs:[pending]};
+    if(path.startsWith('/v1/research/rating-backfills?'))return {day,recent:[day],automatic_since:'2026-12-21T20:17:00Z',
+      items:[{period:'close',label:'收盘',state:'retry_wait',job:pending,source_revision:123}]};
+  });
+  await settle();
+  assert.match(app.view(),/自动补录自/);
+  assert.match(app.view(),/下次尝试 .*16:07:03 北京/);
+  assert.equal(app.controls().some(x=>x.textContent==='补录收盘'),false);
+  assert.equal(app.calls.some(x=>x.method==='POST'),false);
 });

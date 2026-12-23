@@ -470,12 +470,14 @@
         },'button primary');
         bar.append(all);controls.push(all);
       }
+      if(data.automatic_since)put(panel,'p','自动补录自 '+historicalTime(data.automatic_since)+' 北京时间起生效。断网后自动重试，跨过原包冻结日的北京零点后只存档。','hint');
       put(panel,'p','每场使用首份超时冻结包，由本机 Codex 分批处理，可能消耗模型额度。日线按原核验版本复算，后续核验只供对照。','hint');
       const strip=put(panel,'div',null,'backfill-strip');
       for(const entry of data.items){
         const {state,job,report}=entry,box=put(strip,'div',null,'backfill-slot');
         const row=put(box,'div',null,'bar');
         put(row,'strong',entry.label);ui.chip(row,states[state],state==='succeeded'?'ok':'');
+        if(job?.task?.automatic)put(box,'small','自动补录'+(state==='retry_wait'?' · 下次尝试 '+historicalTime(job.next_attempt_at)+' 北京':''),'meta');
         if(entry.source_revision)put(box,'small','原包 #'+entry.source_revision+(report?' · 补录 #'+job.result_revision:''),'meta');
         if(['available','failed'].includes(state)){
           const btn=button((state==='failed'?'重试':'补录')+entry.label,async()=>{
@@ -485,7 +487,7 @@
           controls.push(btn);box.append(btn);
         }
         if(job&&['queued','running','retry_wait'].includes(state))put(box,'p',job.message,'hint');
-        if(job?.error_message)put(box,'p',job.error_message,'job-error');
+        if(job?.error_message&&['failed','retry_wait'].includes(state))put(box,'p',job.error_message,'job-error');
         if(report){
           const a=report.audit;
           put(box,'p','原包 '+historicalTime(report.frozen_at)+' 北京\n补录 '+historicalTime(report.generated_at)+' 北京','backfill-clock');

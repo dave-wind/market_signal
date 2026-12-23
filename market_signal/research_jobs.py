@@ -283,9 +283,15 @@ def _admit(target,slot,version,request_key,*,task=None,retry_of=None,config=None
                     cur.execute('SELECT COUNT(*) AS total FROM msr_v1_analysis_job WHERE request_key=%s',(request_key,))
                     if cur.fetchone()['total']<validation.MAX_DAILY_CAPTURES:found=None
         if found:return _job(found)
-        cur.execute("SELECT COUNT(*) AS total FROM msr_v1_analysis_job WHERE status IN ('queued','running','retry_wait','waiting_manual')")
+        # A prolonged Codex outage must not fill the real-time queue with waiting replays.
+        historical=isinstance(task,BackfillTask)
+        lane='model_version=%s' if historical else 'model_version<>%s'
+        cur.execute("SELECT COUNT(*) AS total FROM msr_v1_analysis_job WHERE "+lane+
+                    " AND status IN ('queued','running','retry_wait','waiting_manual')",(BACKFILL_VERSION,))
         pending=cur.fetchone()['total']
         close_reserve=int(slot=='close' and target==ratings.MARKET and task is None)
+        if historical and task.automatic and pending>=min(config.max_pending,3):
+            return None  # Leave remaining frozen slots discoverable on the next tick.
         if pending >= config.max_pending+close_reserve:
             raise ResourceUnavailable('研判队列已满，请等待现有任务完成。')
         job_id=uuid4().hex
@@ -356,9 +362,14 @@ def claim(config=None,*,backfill=None):
         row=cur.fetchone()
         if not row:conn.commit();return None
         token=uuid4().hex
+        # An automatic replay needs one recoverable lease even after a long outage.
+        # Normal jobs keep their fixed limits. Permanent replay errors still fail immediately.
+        reserve=0
+        if row['model_version']==BACKFILL_VERSION and _job(row).task.automatic:
+            reserve=row['attempt']+2
         cur.execute("UPDATE msr_v1_analysis_job SET status='running',stage='snapshot',progress=5,message='正在读取宏观观测',"
-                    "attempt=attempt+1,owner_token=%s,lease_until=TIMESTAMPADD(SECOND,%s,UTC_TIMESTAMP(6)),"
-                    "started_at=COALESCE(started_at,UTC_TIMESTAMP(6)),update_time=UTC_TIMESTAMP(6) WHERE job_id=%s",(token,config.lease_seconds,row['job_id']))
+                    "attempt=attempt+1,max_attempts=GREATEST(max_attempts,%s),owner_token=%s,lease_until=TIMESTAMPADD(SECOND,%s,UTC_TIMESTAMP(6)),"
+                    "started_at=COALESCE(started_at,UTC_TIMESTAMP(6)),update_time=UTC_TIMESTAMP(6) WHERE job_id=%s",(reserve,token,config.lease_seconds,row['job_id']))
         cur.execute('SELECT * FROM msr_v1_analysis_job WHERE job_id=%s',(row['job_id'],))
         claimed=Claim(job=_job(cur.fetchone()),token=token);conn.commit();return claimed
 
@@ -416,10 +427,19 @@ def complete_manual(job_id,key,revision):
 
 def fail(claimed,code,message,*,retryable=False,config=None):
     config=config or settings()
-    retry=retryable and claimed.job.attempt<claimed.job.max_attempts
+    job=claimed.job
+    limit=job.max_attempts
+    delay=config.retry_delay_seconds*max(1,job.attempt)
+    if isinstance(job.task, BackfillTask):
+        delay=60*max(1,job.attempt)
+        if job.task.automatic:
+            intervals=(1,2,5,10,15)
+            delay=60*intervals[min(len(intervals),max(1,job.attempt))-1]
+            if code not in ('backfill_offline','backfill_pending','deadline_exceeded','worker_shutdown',
+                            'worker_exit','worker_start_failed','source_unavailable'):
+                limit=config.max_attempts
+    retry=retryable and job.attempt<limit
     status='retry_wait' if retry else 'failed'
-    delay=config.retry_delay_seconds*max(1,claimed.job.attempt)
-    if isinstance(claimed.job.task, BackfillTask):delay=60*max(1,claimed.job.attempt)
     with database() as conn,conn.cursor() as cur:
         cur.execute("UPDATE msr_v1_analysis_job SET status=%s,stage=%s,message=%s,error_code=%s,error_message=%s,owner_token=NULL,"
                     "active_key=CASE WHEN %s THEN active_key ELSE NULL END,lease_until=NULL,"
