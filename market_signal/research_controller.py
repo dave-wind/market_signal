@@ -62,6 +62,20 @@ def latest_security_quotes(response: Response, symbols: Annotated[list[UsSymbol]
     return service.latest_quotes(symbols)
 
 
+@router.get('/research/sector-discovery')
+def sector_discovery():
+    from .sector_discovery import board
+    try:return board()
+    except price_quality.ResourceUnavailable as exc:
+        raise HTTPException(503,'板块筛选暂缺已核验收盘价，请稍后查看。') from exc
+
+
+@router.get('/research/sector-discovery/validation')
+def discovery_scorecard():
+    from .sector_tracking import scorecard
+    return scorecard()
+
+
 @router.get('/research/turning-points')
 def turning_sectors():
     return turning_monitor.overview()

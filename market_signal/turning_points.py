@@ -164,6 +164,7 @@ class Window(Contract):
     reference_day: date | None
     daily_revision: int | None = None
     plan: Plan
+    extra_groups: dict[str,Sector] = Field(default_factory=dict)
     macro: Macro
     tape: dict[str, Tape] = Field(default_factory=dict)
     events: dict[str, list[dict]] = Field(default_factory=dict)

@@ -60,6 +60,7 @@ class Panel(Contract):
     trend: list[Edition] | None = None
     # Independent of the chart's seven-publication horizon. None for legacy snapshots.
     scheduled_ready: bool | None = None
+    discovery: dict | None = None
 
 
 def _last_delivery(period, cutoff):
@@ -201,6 +202,13 @@ def freeze(period, cutoff, industries):
             panel.scheduled_ready = edition_ready(period, cutoff)
         except (ResourceUnavailable, ValueError, OSError):
             panel.gaps.append('同场评级状态暂时无法核对')
+    if period in ('pre','mid'):
+        # Optional display-only addition. The whole panel is excluded from model input.
+        try:
+            from .sector_discovery import brief_focus
+            panel.discovery = brief_focus(period, cutoff)
+        except Exception as exc:
+            log.warning('Sector focus unavailable (%s)', type(exc).__name__)
     return panel
 
 
@@ -386,6 +394,12 @@ def trend_sections(snapshot):
 
     def ticker(r):
         return text(r.symbol.removesuffix('.US'))
+
+    if panel.discovery and snapshot.period in ('pre','mid'):
+        item=panel.discovery
+        label('**'+('盘前重点' if snapshot.period=='pre' else '盘中新变化')+'　'+text(item['title'])+'**\n'
+              +text(item['detail'])+'\n'+text(item['watch']))
+        result.append({'tag':'hr'})
 
     editions = [e for e in panel.trend if e.available_at <= snapshot.cutoff]
     latest = editions[-1] if editions else None

@@ -304,7 +304,7 @@
         book?{label:'资料截止',value:day(book.source_session),note:'研判使用的日线收盘日',state:'ok'}
           :{label:'资料截止',value:'—',note:'等待首次研判',state:'idle'}
       ]);
-      if(!fixed){quotes.bind(times.cells[0],'SPY.US');sessionBoard(ctx,ctx.root);}
+      if(!fixed){quotes.bind(times.cells[0],'SPY.US');sessionBoard(ctx,ctx.root);SectorDiscovery.market(ctx,ctx.root);}
       const panel=put(ctx.root,'section',null,'panel');
       const head=put(panel,'div',null,'section-head');put(head,'h2','综合研判');
       if(book)put(head,'span','SPY · '+book.horizon+' 个交易日'+(book.trend_comparison?' · '+book.trend_comparison.entry_date+' 至 '+book.trend_comparison.due_date:'')+' · '+book.model_version,'meta');
@@ -371,6 +371,7 @@
           const shortTrends=new Map();
           const rows=following.map(item=>{
             const name=link(item.name,ResearchRouting.stockPath(item.symbol),'watch-symbol');put(name,'small',item.symbol,'ticker-label');
+            if(item.automatic_until)put(name,'small',item.sector.replace('.US','')+' 代表股 · 至 '+item.automatic_until,'ticker-label');
             const edition=saved.find(row=>row?.cards.some(card=>card.id===item.symbol));
             const card=edition?.cards.find(card=>card.id===item.symbol),judgment=node('div');
             judgment.append(card?grade(card):node('span','待研判','muted'));
@@ -418,6 +419,8 @@
       const head=put(article,'div',null,'detail-head');
       const chips=put(head,'div',null,'verdict-window');
       chip(chips,productKind(edition,symbol,card),'info');
+      const tracked=following.find(x=>x.symbol===symbol&&x.automatic_until);
+      if(tracked)chip(chips,tracked.sector.replace('.US','')+' 代表股 · 自动跟踪至 '+tracked.automatic_until,'info');
       chip(chips,card?.scope==='market'?'评价 SPY 涨跌方向':'评价相对 SPY 的表现');
       if(edition?.revision_id)chip(chips,'记录 '+edition.revision_id);
       const actions=put(head,'div',null,'detail-actions');

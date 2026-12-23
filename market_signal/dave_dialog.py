@@ -361,6 +361,17 @@ def collect(q, thread, now):
         )
     if historical:
         facts.pop('宏观', None)
+    elif follow or re.search('强势股|反转|代表股|板块|行业|回踩|错过|入场|买入',q):
+        from . import sector_discovery
+        try:
+            sector_names=sector_discovery.research_v4.sectors()
+            if syms or any(n in q for n in sector_names.values()) or sector_discovery.requested(q):
+                lines,focus=sector_discovery.chat_lines(q,syms)
+                if focus:
+                    facts['板块下钻']=lines
+                    syms=list(dict.fromkeys([*syms,*focus]))[:5]
+        except (LookupError,ValueError,ResourceUnavailable):
+            pass
     return facts, state, slot, syms, phase, follow
 
 
@@ -539,6 +550,10 @@ def respond(query, app, thread):
         return views.menu(), {}
     now = datetime.now(timezone.utc)
     # Explicit chart, history and simple lookup requests retain the precise, fast renderers.
+    from . import sector_discovery
+    if sector_discovery.requested(q) and not re.search('为什么|原因|逻辑|如何|怎么|能买吗|[？?].+|；|;',q):
+        reply,syms=sector_discovery.chat_card(q)
+        return reply,dict(query=q,reply=_short_text(reply),symbols=syms,subject=q,phase='')
     simple = bool(
         re.search(r'矩阵|热力图|走势|折线图|画图|评级历史|历史评级|#\d+|发图片|评级变化', q)
         or re.fullmatch(

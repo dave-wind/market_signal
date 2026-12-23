@@ -136,6 +136,7 @@ async def lifespan(app):
     briefings = None
     questions = None
     session_feed = None
+    discovery = None
     job_service = None
     if os.getenv("MARKET_SIGNAL_DB_NAME"):
         research_jobs.initialize()
@@ -165,6 +166,9 @@ async def lifespan(app):
         from .session_board import collect_loop as session_loop
         session_feed = Thread(target=session_loop, args=(stop,), name="us-session-feed", daemon=True)
         session_feed.start()
+        from .sector_discovery import collect_loop as discovery_loop
+        discovery = Thread(target=discovery_loop,args=(stop,),name='sector-samples',daemon=True)
+        discovery.start()
     try:
         yield
     finally:
@@ -180,6 +184,9 @@ async def lifespan(app):
         if session_feed:
             import asyncio
             await asyncio.to_thread(session_feed.join,10)
+        if discovery:
+            import asyncio
+            await asyncio.to_thread(discovery.join,10)
         if worker:
             import asyncio
             await asyncio.to_thread(worker.join, 30)

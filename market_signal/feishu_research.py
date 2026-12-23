@@ -11,6 +11,7 @@ HELP = [
     '可以连续提问，例如“现在夜盘哪个行业最强？”再问“为什么？”。每次请实际提及 Dave。发“换个话题”开始新对话。',
     '直接在群里选择 @dave 提问，通常每 10 秒检查，连续提问时每 3 秒检查。只发 @dave 可以再看这个菜单。',
     '评级矩阵 · 近 10 天行业评级、最近 5 个交易日的个股评级、苹果和特斯拉近两周评级变化。表格可翻页，最近日期在前。需要大图时加“发图片”。',
+    '板块下钻 · 可以问“板块前三”“通信服务代表股”“哪些板块出现反转信号”或“代表股验证”。',
     '超时补录 · 有原包的整批研判会自动补录，跨日静默。发“补录进度”或“查看补录 2026-12-22”可查，旧场次可发“补录 昨天 收盘”。',
     '涨跌曲线 · 苹果和特斯拉近 20 个交易日走势。按同一组已核验的收盘价比较。',
     '市场与行情 · 最近大盘怎么样？美股什么时候开盘？NVDA 现在多少钱？',
@@ -602,6 +603,9 @@ def _one(query, *, app=None):
         return menu('仅提供只读市场研究，不能查询个人账户、发送交易指令或查看系统配置。')
     now = datetime.now(timezone.utc)
     query=normalize_dates(query,now)
+    from .sector_discovery import requested as discovery_requested, chat_card
+    if discovery_requested(query):
+        return chat_card(query)[0]
     if market_check_requested(query):
         return _special(query)
     if re.search('日历|经济数据|公布时间|几号公布|什么时候公布|几时公布|几点公布|下周有|日程', query):

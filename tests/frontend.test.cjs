@@ -387,7 +387,7 @@ function harness(initial='/market',override){
       forward(){if(index+1<stack.length){location=new URL(stack[++index].path);events.popstate({state:stack[index].state});}}}}
   ;Object.defineProperty(context,'location',{get:()=>location});context.window=context;
   vm.createContext(context);
-  for(const file of ['ui.js','router.js','jobs.js','research-runs.js','agriculture.js','briefings.js','macro-assessment.js','research-evidence.js','public-research.js','archive-views.js','rating-history.js','live-quotes.js','turning-views.js','rating-views.js','crypto.js','calendar.js','review.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../market_signal/static',file),'utf8'),context,{filename:file});
+  for(const file of ['ui.js','router.js','jobs.js','research-runs.js','agriculture.js','briefings.js','macro-assessment.js','research-evidence.js','public-research.js','archive-views.js','sector-discovery.js','rating-history.js','live-quotes.js','turning-views.js','rating-views.js','crypto.js','calendar.js','review.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../market_signal/static',file),'utf8'),context,{filename:file});
   function click(target){const anchor=typeof target==='string'?new Element('a'):target;if(typeof target==='string'){anchor.href=target;anchor.dataset.route='';}document.events.click({target:anchor,button:0,preventDefault(){this.defaultPrevented=true;}});}
   return {context,ids,calls,timers,click,document,view:()=>ids.view.textContent,controls:()=>descendants(ids.view)};
 }
@@ -749,7 +749,7 @@ test('paired cohort shows original admission window, valid dates and why targets
 test('navigation and symbol search read saved ratings without generating AI requests',async()=>{
   const app=harness();await settle();
   assert.match(app.view(),/综合研判/);
-  assert.deepEqual(app.calls.filter(call=>!call.url.startsWith('/v1/research/quotes?')).map(call=>call.url),['/v1/analysis-jobs?limit=50','/v1/ratings','/v1/research/macro-factors','/v1/research/release-linkage','/v1/research/session-board','/v1/research/turning-points']);
+  assert.deepEqual(app.calls.filter(call=>!call.url.startsWith('/v1/research/quotes?')).map(call=>call.url),['/v1/analysis-jobs?limit=50','/v1/ratings','/v1/research/macro-factors','/v1/research/release-linkage','/v1/research/session-board','/v1/research/sector-discovery','/v1/research/turning-points']);
   const quoteUrl=app.calls.find(call=>call.url.startsWith('/v1/research/quotes?')).url;
   assert.deepEqual(new Set(new URL(quoteUrl,'http://localhost').searchParams.getAll('symbols')),new Set(['SPY.US','XLK.US','NVDA.US','WMT.US','KO.US']));
   app.click('/stocks/NVDA.US');await settle();
@@ -1496,4 +1496,32 @@ test('reader summaries distinguish SPY direction from relative grades, neutral a
   assert.match(sentence({scope:'stock',grade:2}),/可能跑输 SPY/);
   assert.doesNotMatch(sentence({scope:'market',grade:3}),/看涨|看跌/);
   assert.match(sentence({scope:'stock',grade:null}),/资料还不够/);
+});
+
+test('sector leaders expand to one representative and a pinned page never reads live discovery',async()=>{
+  const m={vs20:11.34,vs5:1.79,r5:7.96,r20:12.55,close:116.23,ma10:111.12,gap:4.6};
+  const data={version:'test',as_of:'2026-12-23T10:01:00Z',through:'2026-12-22',top:['XLC.US'],revisions:{prices:5},
+    rows:[{symbol:'XLC.US',name:'通信服务',stage:'右侧走强',metrics:m,path:[0,1,7,11.34],
+      rating:{day:'2026-12-21',grade:4,streak:9,since:'2026-12-09'},rating_recent:true,reason:'收盘对比',leaders:['META.US'],
+      missing:[],covered:5,above:4,sample:5,disclosed:5,stocks:[{symbol:'META.US',name:'Meta',stage:'领先，等回踩',metrics:m,weight:.21}]}]};
+  const url='/v1/research/sector-discovery';
+  const a=harness('/market',u=>u===url?data:undefined);await settle();
+  assert.match(a.view(),/板块前三/);assert.match(a.view(),/META · 领先，等回踩/);
+  const toggle=a.controls().find(e=>e.getAttribute('aria-label')==='展开通信服务代表股与筛选依据');
+  toggle.onclick();assert.match(a.view(),/同模型连续看好 9 个交易日/);
+  assert.ok(a.controls().find(n=>n.href?.endsWith('/stocks/META.US')));
+  assert.ok(a.calls.every(c=>c.method==='GET'));
+  const frozen=harness('/market?revision=42');await settle();
+  assert.equal(frozen.calls.some(c=>c.url.includes('sector-discovery')),false);
+});
+
+test('sector scorecard keeps pending observations separate from finalized comparisons',async()=>{
+  const pending={positive:0,total:0};
+  const report={ranking:{...pending,days:0,first_due:'2027-01-25'},sector:pending,stock:pending,wait:pending,missed:0,rows:[]};
+  const a=harness('/history?mode=validation',u=>u==='/v1/research/sector-discovery/validation'?report:undefined);
+  await settle();
+  assert.match(a.view(),/板块下钻选对了吗/);
+  assert.match(a.view(),/第一批要等到 2027-01-25/);
+  assert.match(a.view(),/代表股跑赢板块等到期/);
+  assert.ok(a.calls.every(c=>c.method==='GET'));
 });

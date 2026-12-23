@@ -176,6 +176,25 @@ def known_events(symbols, cutoff):
                 for e in active if s in e.subjects][:3] for s in symbols}
 
 
+def extra_groups(settings):
+    """Keep the original ETF cohorts unchanged. Each temporary stock gets a separate peer set."""
+    from . import watchlist
+    from .turning_points import Sector
+    try:
+        following=watchlist.list_followed()
+    except ResourceUnavailable:
+        return {}
+    groups={g.proxy:g for g in settings.sectors}
+    extra={}
+    for item in following:
+        if item.sector not in groups or selected_group(settings,item.symbol):continue
+        g=groups[item.sector]
+        extra[item.symbol]=Sector(**{**g.model_dump(),'targets':[item.symbol],
+            'members':list(dict.fromkeys([*g.members,item.symbol])),
+            'basis':g.basis+' 代表股单独打分，计算同业表现时排除自身。'})
+    return extra
+
+
 def _build(spec, end, settings, progress):
     now = datetime.now(UTC)
     if end > now:
@@ -192,7 +211,9 @@ def _build(spec, end, settings, progress):
         result.issue = '任务抵达时窗口已过期，记为覆盖缺口'
         return result
     provider = context_provider()
-    symbols = sorted({s for group in settings.sectors for s in [group.proxy,group.market,*group.members]})
+    result.extra_groups=extra_groups(settings)
+    symbols = sorted({s for group in settings.sectors for s in [group.proxy,group.market,*group.members]}
+                     | set(result.extra_groups))
     progress('prices',18,'核验常规价格和同一时段的已完成行情')
     try:
         revision, daily = price_quality.verified_inputs(base, symbols)
@@ -221,7 +242,9 @@ def _build(spec, end, settings, progress):
         result.macro = macro_at(context_at)
     except ResourceUnavailable:
         result.macro = Macro(status='unavailable')
-    targets = [s for group in settings.sectors for s in [group.proxy,*group.targets]]
+    subjects = [(g,[g.proxy,*g.targets]) for g in settings.sectors]
+    subjects.extend((g,[s]) for s,g in result.extra_groups.items())
+    targets = [s for _,symbols_in_group in subjects for s in symbols_in_group]
     try:
         result.events = known_events(targets, context_at)
     except (ResourceUnavailable, MySQLError, OSError):
@@ -234,8 +257,8 @@ def _build(spec, end, settings, progress):
         result.issue = '取数完成时已过窗口，只记录数据缺口'
         return result
     expiry = cal.session_close(due_days(published)[1]).to_pydatetime()
-    for group in settings.sectors:
-        for symbol in [group.proxy,*group.targets]:
+    for group,subjects_in_group in subjects:
+        for symbol in subjects_in_group:
             call = assess(group,symbol,result.tape,checks,days,result.macro,excluded)
             prior = prev_calls.get(symbol)
             advance(call,prior if prior and prior.cohort == call.cohort else None,end,published,expiry)
@@ -293,10 +316,11 @@ def overview():
     now = datetime.now(UTC)
     groups = []
     for g in settings.sectors:
+        extra={s:group for s,group in (frame.extra_groups.items() if frame else ()) if group.proxy==g.proxy}
         calls = {s: {'trend': c.trend,'scenario':c.scenario,'relative_trend': c.relative_trend,'state':c.absolute_warning.state,
                      'direction':c.absolute_warning.direction,'relative_state':c.state,'relative_direction':c.direction}
-                 for s,c in (frame.calls.items() if frame else ()) if c.cohort == g.cohort}
-        groups.append({**g.model_dump(mode='json'),'calls':calls})
+                 for s,c in (frame.calls.items() if frame else ()) if c.cohort == extra.get(s,g).cohort}
+        groups.append({**g.model_dump(mode='json'),'targets':[*g.targets,*extra],'calls':calls})
     return {'model_version':VERSION,'groups':groups,'latest_window':frame.end if frame else None,
             'phase':frame.phase if frame else None,'published_at':last[0][1] if last else None,
             'stale':not frame or now >= frame.end+INTERVAL+LAG or equity_sessions.session_at(now) != frame.phase}

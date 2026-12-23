@@ -377,9 +377,11 @@ def freeze_calibration(call,group,prior_revision,day,audit_revision,end,issued):
 
 
 def view(symbol,through=None):
-    group=monitor.selected_group(monitor.plan(),symbol)
-    if group is None:
-        return {'supported':False,'symbol':symbol,'model_version':VERSION}
+    plan=monitor.plan()
+    group=monitor.selected_group(plan,symbol)
+    if group is None and not through:
+        group=monitor.extra_groups(plan).get(symbol)
+        if group is None:return {'supported':False,'symbol':symbol,'model_version':VERSION}
     now=datetime.now(timezone.utc)
     cal=calendar()
     if through:
@@ -389,11 +391,16 @@ def view(symbol,through=None):
     last=monitor.query_windows(end=now+timedelta(minutes=1),latest=True)
     if last and last[0][1]>now:
         last=monitor.query_windows(end=last[0][2].end,latest=True)
+    if group is None and last and last[0][1]<=now:
+        group=last[0][2].extra_groups.get(symbol)
+    if group is None:
+        return {'supported':False,'symbol':symbol,'model_version':VERSION}
     phase=equity_sessions.session_at(now)
     result=dict(supported=True,symbol=symbol,model_version=VERSION,group=group.model_dump(mode='json'),
                 phase=phase,checked_at=now,latest=None,first_alert=None,first_relative_alert=None,
                 validation=None,probability_up=None)
-    if not last:
+    if not last or (not through and symbol not in last[0][2].calls and symbol in group.targets
+                    and not monitor.selected_group(plan,symbol)):
         return result
     rid,seen,w=last[0]
     result['first_issued']={axis:monitor.first_issuance(symbol,group.cohort,rid,axis=='absolute')

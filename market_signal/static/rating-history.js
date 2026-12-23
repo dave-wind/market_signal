@@ -254,6 +254,7 @@
     run.dataset.job='validation';run.disabled=ResearchJobs.busy('validation');bar.append(run);
     put(panel,'p','每天收盘后，把当时的判断和实际走势对一遍。第 1、5 天先看进展，第 20 个交易日再看方向对不对。','hint');
     const market=put(panel,'div');
+    SectorDiscovery.validation(ctx,panel);
     closeStability(panel,ctx);
     paperLedger(panel,ctx);
     priceQuality(panel,ctx);

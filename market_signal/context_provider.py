@@ -123,6 +123,12 @@ class LongbridgeProvider:
         self.executable = executable
         self.timeout = timeout
 
+    def sector_constituents(self, symbol: str):
+        """Read a bounded public ETF disclosure, never a user's portfolio."""
+        if not re.fullmatch(r"XL[A-Z]+\.US", symbol):
+            raise ProviderError("invalid_sector_etf")
+        return self._read(["constituent", symbol, "--limit", "10", "--format", "json"])
+
     def _read(self, args: list[str], *, request: dict | None = None, plain: bool = False):
         from .analysis_control import vendor_environment
         from .longbridge_gateway import transport
